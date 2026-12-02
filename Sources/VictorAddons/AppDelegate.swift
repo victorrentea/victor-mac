@@ -167,6 +167,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var slideSeenToast: SlideSeenToast?
     private let pasteNotice = PasteNotice()
     private var meetingDetector: MeetingDetector?
+    private var callAudioTap: AnyObject?  // CallAudioTap, macOS 14.2+
     /// 📡 Zoom or Teams screen share, debounced — switches the 🎙️ voice meter.
     private let shareWatch = MeetingShareWatch()
     /// 📡 The screen-share menu bar item — every share/projector row, out of 💬.
@@ -2002,6 +2003,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         meetingDetector = detector
         detector.checkInitialState()
+
+        // 🗣️ Zoom/Teams output → whisper's call channel (`CallAudioTap`). Off until
+        // `defaults write ro.victorrentea.macos-addons callAudioTap -bool YES`:
+        // its first run raises the System Audio Recording prompt, which must be
+        // answered at the desk, never mid-training on the projected screen.
+        if #available(macOS 14.2, *), UserDefaults.standard.bool(forKey: "callAudioTap") {
+            let tap = CallAudioTap()
+            callAudioTap = tap
+            tap.start()
+        }
 
         // 📡🎙️ While Victor screen-shares in Zoom or Teams, measure his voice on
         // the mic the meeting uses; the effects app holds every effect under it.

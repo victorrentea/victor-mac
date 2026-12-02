@@ -937,6 +937,90 @@ class _ChannelCapture:
             )
 
 
+_CALL_TAP_SOCKET = Path(
+    os.environ.get("WHISPER_CALL_TAP_SOCKET", str(Path.home() / ".victor-addons" / "call-audio.sock"))
+)
+
+
+class _SocketChannelCapture(_ChannelCapture):
+    """The call channel fed by Victor Mac's Zoom/Teams process tap (2026-12-02).
+
+    Same chunking, gate and flush as a microphone — it calls the inherited
+    `_cb` with 100 ms blocks — but the samples come from a Unix socket instead
+    of PortAudio: float32 mono, 16 kHz, native endian (`CallAudioTap.swift`).
+    Victor Mac owns the tap because macOS grants "System Audio Recording" per
+    app, and the Python interpreter has no stable identity to grant it to.
+    Outside a call the app sends zeros, so a silent socket means the app is
+    gone, not that nobody is calling.
+    """
+
+    _BLOCK = int(_SAMPLE_RATE * 0.1)
+
+    def __init__(self, path: Path, label: str, tx_queue, battery=None):
+        super().__init__(-1, label, tx_queue, "Zoom/Teams tap", battery=battery)
+        self._path = path
+        self._sock = None
+
+    def switch_device(self, new_idx, new_name):  # a tap has no device to switch
+        return
+
+    def _arm_dead_watch(self):
+        self._dead_watch = None
+
+    def stop(self):
+        super().stop()
+        sock, self._sock = self._sock, None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def _loop(self):
+        import socket
+
+        pending = b""
+        logged_wait = False
+        while self._running:
+            try:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                sock.settimeout(5.0)
+                sock.connect(str(self._path))
+                self._sock = sock
+                logged_wait = False
+                log.info("transcript", f"🎙️ [{self.label}] capturing from the Zoom/Teams tap")
+                pending = b""
+                while self._running:
+                    data = sock.recv(65536)
+                    if not data:
+                        raise ConnectionError("tap closed the socket")
+                    pending += data
+                    usable = len(pending) - len(pending) % 4
+                    samples = np.frombuffer(pending[:usable], dtype=np.float32)
+                    pending = pending[usable:]
+                    for i in range(0, len(samples) - self._BLOCK + 1, self._BLOCK):
+                        self._cb(samples[i : i + self._BLOCK].reshape(-1, 1), self._BLOCK, None, None)
+                    rest = len(samples) % self._BLOCK
+                    if rest:
+                        pending = samples[len(samples) - rest :].tobytes() + pending
+            except (OSError, ConnectionError) as exc:
+                if not logged_wait:
+                    log.info("transcript", f"🎙️ [{self.label}] tap not reachable ({exc}); retrying")
+                    logged_wait = True
+                # Not a wedged stream — the app is restarting or the tap is off.
+                # The stall watchdog exists to catch PortAudio wedges; it must
+                # not kill whisper for an absent socket.
+                self._last_block_at = time.monotonic()
+                time.sleep(2)
+            finally:
+                sock, self._sock = self._sock, None
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+
+
 _CHANNEL_RULES = frozenset({"call-channel", "in-call-mic", "voice-strongly-not-victor"})
 
 
@@ -1326,6 +1410,10 @@ def _transcriber_loop(tx_queue: queue.Queue, on_segment, scorer=None):
             )
 
         try:
+            # Call-channel chunks first: when a participant speaks, the tap's
+            # clean copy must reach the transcript before the mic's echo of it,
+            # or the echo cannot be recognised and dropped (`_is_echo_of_call`).
+            merged_items = sorted(merged_items, key=lambda it: it[0] == _ME_SPEAKER)
             for label, audio, device_tag in merged_items:
                 prompt = prev_text.get(label)
                 result = _transcribe(audio, initial_prompt=prompt, model=model_name)
@@ -1419,6 +1507,13 @@ class WhisperTranscriptionRunner:
         # the mic is him" would put 🎙️ on participants (seen 2026-11-20: the
         # `From Zoom` device was gone and the Teams voices arrived on the XLR).
         self._call_channel_live: bool = False
+        # True when the call channel is the Zoom/Teams tap: it never carries
+        # Victor's voice (the apps don't play him back to himself), so the old
+        # "drop a call line that repeats Victor" dedup must not run on it —
+        # instead a MIC line repeating a recent call line is the speakers
+        # leaking into the mic, and that is the one dropped.
+        self._call_tap: bool = False
+        self._recent_call: list[tuple[float, str]] = []
         # Seed from the file's REAL mtime. Starting at 0.0 meant the watcher's
         # very first poll always saw "changed" — a phantom source switch ~1s
         # into every single run, which called _check_best_device() and tore
@@ -1525,6 +1620,18 @@ class WhisperTranscriptionRunner:
                     battery=self._make_battery(_AUD_SPEAKER),
                 )
             )
+        elif _CALL_TAP_SOCKET.exists():
+            # The From Zoom loopback is gone (2026-11-20); Victor Mac's process
+            # tap on Zoom/Teams is the call channel now. Only when the app has
+            # it switched on — the socket exists — so an off tap changes nothing.
+            log.info("transcript", f"🎙️ Audience = Zoom/Teams tap at {_CALL_TAP_SOCKET}")
+            self._channels.append(
+                _SocketChannelCapture(
+                    _CALL_TAP_SOCKET, _AUD_SPEAKER, tx_queue,
+                    battery=self._make_battery(_AUD_SPEAKER),
+                )
+            )
+            self._call_tap = True
         else:
             log.error(
                 "transcript", f"🎙️ No Audience device found matching {_AUD_PATTERNS}"
@@ -1756,6 +1863,24 @@ class WhisperTranscriptionRunner:
         except Exception as exc:  # noqa: BLE001 — a backlog must never cost live text
             log.error("transcript", f"🔋 battery backlog unavailable: {exc!r}")
 
+    def _is_echo_of_call(self, text: str) -> bool:
+        """A mic row that repeats what the Zoom/Teams tap carried in the last 15 s.
+
+        That is the speakers leaking into Victor's mic (measured 2026-11-20:
+        the remote side reached the XLR as loud as he is). The tap's line is
+        the clean copy, so the mic's is dropped. Under three words is never an
+        echo: a "Da." of his must not vanish because a participant said it too.
+        """
+        now = time.time()
+        self._recent_call = [(t, x) for t, x in self._recent_call if now - t < 15]
+        if len(text.split()) < 3:
+            return False
+        low = text.lower().strip()
+        return any(
+            len(x.split()) >= 3 and SequenceMatcher(None, low, x.lower().strip()).ratio() > 0.5
+            for _, x in self._recent_call
+        )
+
     def _is_duplicate_of_victor(self, text: str) -> bool:
         """Check if audience text is a near-duplicate of recent Victor text."""
         now = time.time()
@@ -1892,7 +2017,9 @@ class WhisperTranscriptionRunner:
             # Still tracked, purely so the audience channel can recognise an
             # echo of what this channel just wrote and drop it.
             self._recent_victor.append((time.time(), text))
-        elif self._is_duplicate_of_victor(text):
+        elif not self._call_tap and self._is_duplicate_of_victor(text):
+            # Only for a loopback *device*, which could hear the room. The tap
+            # carries nothing but the apps' output, so it is never the echo.
             return
 
         rows = self._verdict_rows(verdicts, text)
@@ -1907,6 +2034,12 @@ class WhisperTranscriptionRunner:
         )
 
         for start, end, seg_text, verdict in rows:
+            if self._call_tap:
+                if label != _ME_SPEAKER:
+                    self._recent_call.append((time.time(), seg_text))
+                elif self._is_echo_of_call(seg_text):
+                    log.info("transcript", f"🗣️ dropped mic echo of the call: {seg_text[:60]!r}")
+                    continue
             try:
                 shown = _attribute(label, in_call, verdict, seg_text)
             except Exception as exc:  # noqa: BLE001 — a label never costs a line
