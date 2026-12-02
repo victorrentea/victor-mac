@@ -280,6 +280,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
+        add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
+            icon: Self.zoomLayoutIcon, action: #selector(toggleAutoLayoutZoomAction),
+            tip: "When a Zoom screen share starts, run 🎥 Layout Zoom by itself: meeting left, Participants over Chat right, on the monitor above the Retina.")
         add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
             icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
             tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
@@ -343,6 +346,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     @objc private func togglePptPresenterAction() { PowerPointPresenterSettings.isEnabled.toggle() }
     /// Notifies nobody: `ZoomSharePrep` reads the setting on each scan.
     @objc private func toggleZoomSharePrepAction() { ZoomSharePrepSettings.isEnabled.toggle() }
+    @objc private func toggleAutoLayoutZoomAction() { ZoomAutoLayoutSettings.isEnabled.toggle() }
     @objc private func toggleTeamsShareSoundAction() { TeamsShareSoundSettings.isEnabled.toggle() }
     /// Acts on the tick: a capped Retina is given back now.
     @objc private func toggleRetinaCapAction() {
@@ -357,6 +361,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
 
     static let virtualDesktopTitle = "Virtual Desktop"
     static let virtualDesktopAutoTitle = "Auto-start on Zoom/Teams"
+    static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
     static let retinaCapTitle = "Retina 60 Hz in Zoom/Teams"
     static let retinaShareResTitle = "Retina 1728×1117 while sharing"

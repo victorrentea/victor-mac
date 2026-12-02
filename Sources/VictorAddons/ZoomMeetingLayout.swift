@@ -67,6 +67,27 @@ enum ZoomMeetingLayoutPolicy {
     }
 }
 
+/// 🎥 Auto **Layout Zoom** when a Zoom screen share starts — a ticked row in the
+/// 📡 menu (Victor, 2026-12-02: *"whenever I start screen sharing in Zoom,
+/// automatically run the auto layout Zoom … make that automatic run a
+/// checkbox"*). Starting a share is exactly when Zoom throws its windows around
+/// (the meeting window turns into the floating video), so that is when the
+/// layout is wanted again. On by default, since he asked for it.
+enum ZoomAutoLayoutSettings {
+    static let enabledKey = "ZoomAutoLayout.onShare"
+
+    static var isEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+    }
+
+    /// Only the off→on edge of a **Zoom** share: a Teams share, a share ending,
+    /// or the row unticked do nothing.
+    static func shouldRun(sharingNow: Bool, zoomSharing: Bool, enabled: Bool) -> Bool {
+        sharingNow && zoomSharing && enabled
+    }
+}
+
 /// 🎥 **Layout Zoom** — one menu row that puts a running Zoom meeting onto the
 /// monitor above the Retina the way Victor wants to *watch* a session: the
 /// meeting video filling the left of the screen (who is speaking), and a

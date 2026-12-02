@@ -2024,6 +2024,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             VoiceMeter.shared.setSharing(sharing)
             self?.retinaShareRes.sharing = sharing
             self?.screenShareMenu.refresh()
+            // 🎥 A Zoom share just started: lay the meeting out again (ticked row in 📡).
+            if let self, ZoomAutoLayoutSettings.shouldRun(sharingNow: sharing,
+                                                          zoomSharing: self.shareWatch.lastRaw.zoom,
+                                                          enabled: ZoomAutoLayoutSettings.isEnabled) {
+                overlayInfo("🎥 Zoom share started → auto Layout Zoom")
+                self.layoutZoom()
+            }
         }
         VoiceRoutes.share = shareWatch
         shareWatch.start()
