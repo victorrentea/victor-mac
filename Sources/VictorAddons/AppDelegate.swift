@@ -3552,7 +3552,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     /// Prompt Victor to take a group photo using the app's standard bottom-left
-    /// status banner — the same overlay as "started" / "paused on battery" / etc.
+    /// pill (`GroupPhotoPrompt`, with a Dismiss button the countdown fills).
     /// Presence-gated, so if he stepped away it fades in the moment he's back at
     /// the Mac — any input counts, not just the mouse. Being the app's own
     /// always-on-top panel, it shows even while PowerPoint is presenting
@@ -3560,13 +3560,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// Notification Center). Called at the start of a qualifying break, again
     /// when that break ends, and from `/test/group-photo`.
     private func promptGroupPhoto() {
-        statusBanner?.showOnPresence(
-            text: "📸 Group Photo",
-            sound: StatusBannerSound.start,
-            visibleDuration: 12.0
-        )
-        overlayInfo("📸 Group Photo prompt shown")
+        groupPhotoPrompt.showOnPresence()
+        overlayInfo("📸 Group Photo prompt queued (shows on presence)")
     }
+
+    /// 📸 Its own pill since 2026-12-02: a Dismiss button the countdown fills.
+    private lazy var groupPhotoPrompt = GroupPhotoPrompt(screensProvider: { NSScreen.pillScreens })
 
     /// JSON snapshot of the presenting state + how each connected external is
     /// classified. Backs `GET /test/presentation`.
