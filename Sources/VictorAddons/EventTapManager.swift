@@ -1336,9 +1336,17 @@ private let VK_I: CGKeyCode = 0x22
         // dated file + flash), taken BEFORE the window exists so the window is
         // not in it — which delays the window by the capture, a fraction of
         // what `claude` itself takes to start. F8 stays as it was.
+        //
+        // **Any selected text rides along** (Victor, 2026-12-03): read through
+        // Accessibility (`SelectionReader`, no ⌘C — the ⌘⌃ are still held) first
+        // thing, while the app he selected in is still the focused one, and
+        // written with the picture in one pasteboard item: ⌘V pastes the text,
+        // Claude Code's ⌃V the image.
         if keyCode == VK_C && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                if !ExternalMouse.isConnected() { ScreenshotManager.takeScreenshot() }
+                if !ExternalMouse.isConnected() {
+                    ScreenshotManager.takeScreenshot(alsoText: SelectionReader.focusedSelection())
+                }
                 self?.onClaudeWorkspaceHotkey?()
             }
             return nil

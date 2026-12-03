@@ -37,8 +37,11 @@ enum ScreenshotManager {
     /// still uses it for the notes file.
     static var sessionFolder: URL?
 
+    /// `alsoText`: a string that goes on the clipboard **in the same write** as
+    /// the picture (⌘⌃C's selection) — one pasteboard item with both types, so
+    /// ⌘V in a terminal pastes the text and Claude Code's ⌃V the image.
     @discardableResult
-    static func takeScreenshot() -> URL? {
+    static func takeScreenshot(alsoText: String? = nil) -> URL? {
         let target = activeDisplay()
         let display = target.number
         // Read the cursor BEFORE the shutter: it is what `-C` draws into the
@@ -75,7 +78,7 @@ enum ScreenshotManager {
         }
 
         if saved {
-            copyToClipboard(filepath)
+            copyToClipboard(filepath, alsoText: alsoText)
             overlayInfo("📸 \(filename) (display \(display)) → clipboard + \(screenshotsDir.path)")
         } else {
             overlayInfo("⚠️ Screenshot failed (display \(display))")
@@ -291,7 +294,7 @@ enum ScreenshotManager {
     /// PNG *and* TIFF on the pasteboard: the clip-stack poller and most native
     /// apps read TIFF, CLIs (Claude Code, Copilot) read PNG. Decoding happens
     /// outside the gate — only the pasteboard writes belong inside it.
-    private static func copyToClipboard(_ file: URL) {
+    private static func copyToClipboard(_ file: URL, alsoText: String? = nil) {
         guard let data = try? Data(contentsOf: file),
               let rep = NSBitmapImageRep(data: data) else { return }
         let png = rep.representation(using: .png, properties: [:])
@@ -300,6 +303,7 @@ enum ScreenshotManager {
             pb.clearContents()
             if let png { pb.setData(png, forType: .png) }
             if let tiff { pb.setData(tiff, forType: .tiff) }
+            if let alsoText { pb.setString(alsoText, forType: .string) }
         }
     }
 
