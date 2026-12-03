@@ -1329,8 +1329,18 @@ private let VK_I: CGKeyCode = 0x22
         // in the menu ("Catalog", under 🖥️ Arrange Monitors): a catalog is looked
         // up occasionally and can afford a menu click, while starting Claude is the
         // thing wanted in a hurry, mid-talk.
+        //
+        // **With no mouse connected, the screen goes to the clipboard first**
+        // (Victor, 2026-12-03): on the trackpad, ⌘⌃C then ⌘V hands the new
+        // session the screen he was looking at. It is the ⌃P shot (clipboard +
+        // dated file + flash), taken BEFORE the window exists so the window is
+        // not in it — which delays the window by the capture, a fraction of
+        // what `claude` itself takes to start. F8 stays as it was.
         if keyCode == VK_C && hasCmd && hasCtrl && !hasOpt {
-            DispatchQueue.global().async { [weak self] in self?.onClaudeWorkspaceHotkey?() }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                if !ExternalMouse.isConnected() { ScreenshotManager.takeScreenshot() }
+                self?.onClaudeWorkspaceHotkey?()
+            }
             return nil
         }
 
