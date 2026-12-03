@@ -95,6 +95,7 @@ class EventTapManager {
     var onPasteCompanyDetails: (() -> Void)?
     /// ⌘⌃N — open the "notes" Google Doc in Chrome.
     var onOpenNotesDoc: (() -> Void)?
+    var onFocusVSCodeScratch: (() -> Void)?
     /// ⌘⌃F — open the 🎧 focus playlist on YouTube, on a random track.
     var onOpenFocusPlaylist: (() -> Void)?
     /// 😀 right ⌥ tapped twice — the emoji picker for every emoji not on a key
@@ -197,6 +198,7 @@ private let VK_SECTION: CGKeyCode = 0x0A  // kVK_ISO_Section, the § key top-lef
     private let VK_Y: CGKeyCode = 0x10
     private let VK_U: CGKeyCode = 0x20
     private let VK_K: CGKeyCode = 0x28
+    private let VK_B: CGKeyCode = 0x0B
     private let VK_L: CGKeyCode = 0x25
     private let VK_G: CGKeyCode = 0x05
     private let VK_S: CGKeyCode = 0x01
@@ -1418,6 +1420,14 @@ private let VK_I: CGKeyCode = 0x22
         // Cmd+Ctrl+N → open the "notes" Google Doc in Chrome (suppress).
         if keyCode == VK_N && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global().async { [weak self] in self?.onOpenNotesDoc?() }
+            return nil
+        }
+
+        // Cmd+Ctrl+B → the VS Code window with no folder open (the scratch pad of
+        // loose notes) to the front, on the Retina, keyboard in it (suppress).
+        // `VSCodeScratchWindow`. B sits under the hand next to N (the notes doc).
+        if keyCode == VK_B && hasCmd && hasCtrl && !hasOpt {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.onFocusVSCodeScratch?() }
             return nil
         }
 

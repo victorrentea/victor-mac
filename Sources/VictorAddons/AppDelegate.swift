@@ -2260,6 +2260,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                                       existing: AppDelegate.notesTab)
             }
         }
+        eventTap.onFocusVSCodeScratch = { VSCodeScratchWindow.bringToFront() }
         eventTap.onOpenFocusPlaylist = { [weak self] in
             DispatchQueue.main.async { self?.startFocusPlaylist() }
         }

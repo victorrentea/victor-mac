@@ -49,6 +49,8 @@ enum CommandControlShortcuts {
                          // equally have claimed, while "focus" is the reason the
                          // hand goes there.
         // G (key 5) is drawn from `artworkNames` below, not from a word.
+        11: "scratch",   // B — the VS Code window with no folder (loose notes) to
+                         // the front on the Retina (2026-12-03). "notes" is S.
         40: "catalog",   // K — training Catalog.docx (the 📕 rides in the corner)
         37: "📅",        // L — Google Calendar
         46: "remind",    // M — mail the selection (or the clipboard) to myself,

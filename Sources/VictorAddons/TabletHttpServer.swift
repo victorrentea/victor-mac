@@ -42,6 +42,7 @@ class TabletHttpServer {
         case testState
 case testTerminalFont
         case testCaret
+        case testVSCodeScratch
         case testAudioPlaying
     /// Raise the 🎤 DJI dead-transmitter alarm — see docs/testing.md.
     case testMicDead(String?)
@@ -657,6 +658,10 @@ case testTerminalFont
             case .testCaret:
                 contentType = "application/json"
                 body = CaretLocatorProbe.json()
+            case .testVSCodeScratch:
+                // Same action as ⌘⌃B, off this thread (it hops to main itself).
+                DispatchQueue.global(qos: .userInitiated).async { VSCodeScratchWindow.bringToFront() }
+                body = "ok"
             case .testState:
                 contentType = "application/json"
                 body = self.onTestState?() ?? "{\"error\":\"state unavailable\"}"
@@ -1153,6 +1158,8 @@ case testTerminalFont
             return .testTerminalFont
         case "/test/caret":
             return .testCaret
+        case "/test/vscode-scratch":
+            return .testVSCodeScratch
         case "/test/state":
             return .testState
         case "/test/audio/playing":
