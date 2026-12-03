@@ -48,6 +48,15 @@ enum ClaudeSessionTitle {
         return isMarker(first)
     }
 
+    /// A session **in the middle of a turn**: the marker is a spinner frame, not
+    /// the ✳ Claude Code parks it on at the prompt. Measured 2026-12-03 on seven
+    /// windows: five idle sessions at `✳`, the one mid-turn at `◑`, sampled three
+    /// times. ⌘⌃A deals these to the front of their pile.
+    static func isWorking(title: String?) -> Bool {
+        guard let first = title?.trimmingCharacters(in: .whitespaces).first else { return false }
+        return isMarker(first) && first != "✳"
+    }
+
     /// A Claude marker is a **non-ASCII symbol from the typographic symbol
     /// blocks** — arrows through dingbats and the miscellaneous symbols after them
     /// (U+2190…U+2BFF), which is where every spinner frame Claude has drawn so far

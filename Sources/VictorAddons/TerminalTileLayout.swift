@@ -35,77 +35,32 @@ import Foundation
 /// `minFraction`), which is the floor on small screens where six nominal steps
 /// would not fit; `depth(in:)` is whichever of the two limits bites first.
 ///
-/// **The quadrants fill in a fixed order: bottom-right, bottom-left, top-right,
-/// top-left** (`fillOrder`), each one **to its capacity** before the next is
-/// touched. The order starts at the bottom because that is where the hands and the
-/// eyes already are — the top of the screen is the half you glance at, the bottom
-/// the half you work in. Past four full quadrants the extras are dealt round-robin
-/// and the steps tighten rather than the windows shrinking without bound.
+/// **Loose windows fill the quadrants in a fixed order: empty ones first
+/// (nearest), then the piles bottom-right, bottom-left, top-right, top-left**
+/// (`fillOrder`), each one **to its depth** before the next is touched. The order
+/// starts at the bottom because that is where the hands and the eyes already are —
+/// the top of the screen is the half you glance at, the bottom the half you work
+/// in. Past four full quadrants the extras go to the smallest pile and the steps
+/// tighten rather than the windows shrinking without bound.
 ///
-/// **Depth order is slot order.** Each quadrant's cascade comes back deepest
-/// first, and `TerminalTiler` raises the windows in exactly that order, so every
-/// window ends up in front of the bigger one behind it and every title bar on the
-/// screen stays readable. Get that backwards and the pile is technically cascaded
-/// and practically invisible (2026-09-08: *"restul sunt una sub alta"*).
+/// **Depth is z-order.** The front-most window of a pile is dealt its smallest
+/// slot and the back-most the whole quadrant, so every window is in front of the
+/// bigger one behind it and every title bar stays readable without `TerminalTiler`
+/// re-stacking anything — which keeps the ⌘` cycle (it walks z-order) the same
+/// after a tile as before it (2026-09-10: *"să pot merge înapoi pe terminalul
+/// precedent"*). Get depth and z backwards and the pile is technically cascaded and
+/// practically invisible (2026-09-08: *"restul sunt una sub alta"*). The only
+/// windows the tile does raise are the ones it deals to the front of a pile on
+/// purpose: the focused one and the sessions at work — see `frames`.
 ///
-/// **A window keeps the quadrant it is already in.** Which window goes where is
-/// decided by *where it currently sits*: pressing ⌘⌃A twice must be a
-/// no-op. It used to hand the four quadrants to the four front-most windows, so the
-/// windows that had just been raised swapped places with the tiles on every press
-/// (2026-09-08: *"le cam face shuffle"*). Matching is greedy nearest-pair on window
-/// **origin and size**, not centre: two windows of the same pile share a centre
-/// almost exactly, while their origins differ by a whole step. A window already on
-/// its target matches at cost 0 and wins it before anything else can, which is what
-/// makes re-tiling idempotent.
-///
-/// **…except the window that has the keyboard, which gets the best slot on the
-/// screen.** `topSlots` is the front-most slot of every quadrant — the ones nothing
-/// is stacked on top of — narrowed to those of the largest area, and the focused
-/// window is pinned to whichever of them it is nearest before anything else is
-/// matched (2026-09-09: *"the terminal … focused at the beginning of the tile … in
-/// the position that has the largest surface and is also on top of the others"*).
-/// With four windows or fewer every quadrant is that size, so the nearest one is
-/// the one the window is already in and nothing moves; once a pile exists, the
-/// quadrants still holding a single window are strictly bigger than any cascaded
-/// slot, so the keyboard is lifted out of the pile onto a whole quadrant — usually
-/// the top-left, the last one `fillOrder` gets round to. This is also what settles
-/// the old collision between "the keyboard stays put" and "the pile stays
-/// readable": the focused window is raised last by `TerminalTiler`, and now it sits
-/// where being on top covers nothing.
-/// **Inside a pile, depth is z-order — because ⌘` is z-order.** Which quadrant a
-/// window lands in is geometry, but *how deep in the pile* it sits is dealt from
-/// the front-to-back order the windows already had (`dealPilesByDepth`): the
-/// back-most window of a quadrant becomes the whole quadrant, the front-most the
-/// smallest step. That is the only way to have both halves of what a pile is: the
-/// smaller window has to be in front of the bigger one to be seen at all, and
-/// `TerminalTiler` no longer buys that by re-stacking the windows — it puts the
-/// z-order back exactly as it found it, so ⌘` and ⌘⇧` still walk the terminals in
-/// the same sequence after a tile as before it (2026-09-10: *"la cmd ` sau cmd
-/// shift ` să am aceeaşi ordine … să pot merge înapoi pe terminalul precedent"*).
-/// Depth and z-order being the same thing, one of the two has to give: dealing the
-/// slots by z is what lets the stacking stay untouched. Re-tiling is still a no-op
-/// — after a tile the pile's depth already *is* its z-order, so the same deal comes
-/// out again — and the window holding the keyboard keeps the slot the pin gave it,
-/// the rest of its pile being dealt around it.
-///
-/// **The terminals running a Claude session get first refusal on the quadrants
-/// nobody is stacked on** (2026-09-11: *"să pui vizibile … terminalele în care
-/// găsești [Claude] instances în rulare"*). After the keyboard has taken its slot,
-/// the windows `ClaudeSessionTitle` recognises are matched — nearest-pair again,
-/// so an already-tiled screen re-tiles to itself — against `wholeQuadrantSlots`,
-/// and only then is everyone else dealt into what is left. With a dozen sessions
-/// and two spare shells open, which is the ordinary state of this Mac, it is the
-/// two shells that go to the bottom of a pile.
-///
-/// It is deliberately *only* the whole quadrants that are handed out this way, not
-/// every unobstructed slot. The front slot of a pile is unobstructed on the
-/// **screen**, but only for the window that is also in front in **z** — and z is
-/// what the tile is forbidden to touch — so giving it to a back-most window would
-/// bury it completely, which is the opposite of the request. A quadrant holding a
-/// single window has nobody to be buried by, whatever the stacking order says, and
-/// that is what makes this rule and the ⌘` rule able to hold at the same time. A
-/// session that does not fit in one is dealt into a pile like any other window:
-/// *"atât cât poți"*.
+/// **History of the assignment.** Until 2026-12-03 it was a global re-deal on
+/// every press: the window count decided every pile's depth, greedy nearest-pair
+/// matching gave out the slots, the focused window was pulled onto the biggest
+/// whole quadrant and every Claude session got first refusal on the quadrants with
+/// nobody stacked on them. It was idempotent on an untouched screen, but one new
+/// terminal re-dealt half of it, and the keyboard's pin evicted whoever was in the
+/// best quadrant. `frames` now starts from where the windows already are and moves
+/// only what it has to.
 ///
 enum TerminalTileLayout {
 
@@ -169,31 +124,6 @@ enum TerminalTileLayout {
         return min(maxDepth, 1 + max(1, min(vertical, horizontal)))
     }
 
-    /// How many windows each quadrant holds, in quadrant order, for `count`
-    /// windows on the display. Everyone gets one; the extras then **fill one
-    /// quadrant at a time** in `fillOrder` — bottom-right to its `depth`, then
-    /// bottom-left, and so on — which is why the bottom of the screen is deep and
-    /// the top stays a single window each for as long as possible. Once all four
-    /// are full the rest are dealt round-robin and the steps tighten.
-    static func capacities(count: Int, display: Rect) -> [Int] {
-        var caps = [Int](repeating: 1, count: 4)
-        guard count > 4 else { return caps }
-        let quads = quadrants(of: display)
-        var left = count - 4
-        for q in fillOrder where left > 0 {
-            let take = min(left, depth(in: quads[q]) - 1)
-            caps[q] += take
-            left -= take
-        }
-        var i = 0
-        while left > 0 {
-            caps[fillOrder[i % 4]] += 1
-            left -= 1
-            i += 1
-        }
-        return caps
-    }
-
     /// `count` windows cascading over `quad`, **deepest first**: slot 0 is the
     /// whole quadrant, and each one after it is stepped down-and-right from the
     /// quadrant's top-left corner while its bottom-right corner stays nailed to
@@ -221,219 +151,151 @@ enum TerminalTileLayout {
         }
     }
 
-    /// Every slot on the display, in **layout order**: the four quadrants
-    /// (top-left, top-right, bottom-left, bottom-right), each one already piled as
-    /// deep as it has to be, deepest window first. Exactly `count` slots come back
-    /// once there are more windows than quadrants.
-    ///
-    /// That order is also the order the windows are raised in, which is why it is
-    /// the order the array is in: within a quadrant, raising deepest-to-shallowest
-    /// leaves every title bar showing.
-    static func targets(count: Int, display: Rect) -> [Rect] {
-        let quads = quadrants(of: display)
-        guard count > quads.count else { return quads }
-        let caps = capacities(count: count, display: display)
-        return quads.enumerated().flatMap { cascade(count: caps[$0.offset], in: $0.element) }
-    }
+    // MARK: - Who goes where
 
-    /// The slots worth giving the keyboard: **unobstructed and as large as they
-    /// come**. Only the front-most slot of a quadrant has nothing lying on it, so
-    /// those four are the candidates; of them, the biggest win. Empty piles make
-    /// this the whole quadrant, which is why a focused window is pulled out of a
-    /// cascade and onto a quarter of the screen, and why with four windows — four
-    /// quadrants, one area — every slot ties and the pin costs no movement.
+    /// How far a window's bottom-right corner may sit from its quadrant's and still
+    /// count as tiled there. Terminal rounds every size down to whole character
+    /// cells, so a window asked for a slot comes back up to a cell short of it — and
+    /// with a large font a cell is 20-odd points.
+    static let snapTolerance = 40
+
+    /// The quadrant `window` is **already tiled in**, or nil if it is loose.
     ///
-    /// Indices into `targets(count:display:)`, in quadrant order, so ties are
-    /// broken towards the top-left: the quadrant `fillOrder` reaches last, hence
-    /// the one most likely to still be a single window.
-    static func topSlots(count: Int, display: Rect) -> [Int] {
-        let slots = targets(count: count, display: display)
-        guard !slots.isEmpty else { return [] }
-        let caps = count > 4 ? capacities(count: count, display: display) : [Int](repeating: 1, count: 4)
-        var fronts: [Int] = []
-        var index = 0
-        for cap in caps where index < slots.count {
-            fronts.append(min(index + cap - 1, slots.count - 1))
-            index += cap
+    /// Every slot of a pile shares one corner with its quadrant — the bottom-right
+    /// (`cascade` nails it there) — so that corner is what says "this window is in
+    /// that pile", whatever depth it sits at. The top-left must be inside the same
+    /// quadrant too: a terminal spanning the left half ends exactly on the
+    /// bottom-left quadrant's corner, and it is not tiled.
+    static func tiledQuadrant(of window: Rect, in display: Rect) -> Int? {
+        let t = snapTolerance
+        return quadrants(of: display).firstIndex { q in
+            abs(window.x2 - q.x2) <= t && abs(window.y2 - q.y2) <= t
+                && window.x >= q.x - t && window.y >= q.y - t
         }
-        let best = fronts.map { slots[$0].w * slots[$0].h }.max() ?? 0
-        return fronts.filter { slots[$0].w * slots[$0].h == best }
     }
 
-    /// The slots **nothing can ever cover**: the quadrants holding a single
-    /// window, one index each, in quadrant order.
+    /// Target frame for every window, in the order given — which is their
+    /// **front-to-back order on screen**.
     ///
-    /// This is `topSlots` without the tie-break on area — and, more importantly,
-    /// without the piles' front slots. A front slot is unobstructed only while its
-    /// window is also the front-most of the pile in z-order; these are unobstructed
-    /// full stop, because there is nothing else in the quadrant. That is the whole
-    /// reason the Claude sessions are given *these* and not the bigger candidate
-    /// list: a window promoted here is visible no matter where the ⌘` cycle has
-    /// left it standing.
+    /// **A window that is already tiled stays in its quadrant** (2026-12-03: *"în
+    /// general, încearcă să nu muți/reașezi terminalele de unde erau (dacă stau deja
+    /// tiled) decât pe strictul necesar … cu minim redraw/resize pe celelalte"*).
+    /// The tile used to be recomputed from scratch on every press — how many
+    /// windows, so how deep each pile, so who gets which slot — and one new terminal
+    /// was enough to re-deal half the screen. Now only three things move a window:
     ///
-    /// Empty once every quadrant is piled — roughly eleven windows on a large
-    /// screen — at which point the rule quietly stops applying and the layout is
-    /// the one geometry gives.
-    static func wholeQuadrantSlots(count: Int, display: Rect) -> [Int] {
-        let total = targets(count: count, display: display).count
-        let caps = count > 4 ? capacities(count: count, display: display)
-                             : [Int](repeating: 1, count: 4)
-        var out: [Int] = []
-        var index = 0
-        for cap in caps {
-            if cap == 1, index < total { out.append(index) }
-            index += cap
-        }
-        return out
-    }
-
-    /// The slots of each quadrant, in quadrant order: the range of
-    /// `targets(count:display:)` that one quadrant's pile occupies, deepest slot
-    /// first. A quadrant holding a single window gets a one-slot range, which is
-    /// what makes the four-window case immune to everything below.
-    static func pileSlots(count: Int, display: Rect) -> [Range<Int>] {
-        let total = targets(count: count, display: display).count
-        let caps = count > 4 ? capacities(count: count, display: display)
-                             : [Int](repeating: 1, count: 4)
-        var out: [Range<Int>] = []
-        var index = 0
-        for cap in caps {
-            let lo = min(index, total), hi = min(index + cap, total)
-            out.append(lo..<hi)
-            index += cap
-        }
-        return out
-    }
-
-    /// Re-deal the slots **within each pile** so that depth follows the order the
-    /// windows are given in — which is their front-to-back order on screen. The
-    /// back-most window of the quadrant gets the deepest slot (the whole quadrant)
-    /// and the front-most the smallest step, so the pile reads correctly *without*
-    /// anyone having to be raised, and the ⌘` sequence survives the tile.
+    /// 1. it is **loose** (`tiledQuadrant` is nil: full-screen, dragged off, just
+    ///    opened) — it goes to an empty quadrant, nearest first, and when there is
+    ///    none onto the first pile in `fillOrder` that still has room;
+    /// 2. a quadrant is **empty** while another holds a pile — one window comes out
+    ///    of the biggest pile into it, the most deserving one (see `rank`);
+    /// 3. its **depth in its own pile** changes.
     ///
-    /// Only the depth inside a quadrant is touched; which quadrant a window is in
-    /// was decided by geometry and stays decided by geometry. `pinned` — the window
-    /// holding the keyboard — keeps the slot the pin gave it and the rest of its
-    /// pile is dealt around it, so a focused window is still never buried.
-    static func dealPilesByDepth(_ assignment: [Int], count: Int, display: Rect,
-                                 pinned: Int? = nil) -> [Int] {
-        var out = assignment
-        for range in pileSlots(count: count, display: display) where range.count > 1 {
-            let members = assignment.indices.filter { range.contains(assignment[$0]) }
-            guard members.count > 1 else { continue }
-            let fixed = members.contains(where: { $0 == pinned }) ? pinned : nil
-            let free = range.filter { slot in fixed.map { assignment[$0] != slot } ?? true }
-            // Back-most window first, deepest slot first.
-            for (w, slot) in zip(members.filter { $0 != fixed }.sorted(by: >), free) {
-                out[w] = slot
-            }
-        }
-        return out
-    }
-
-    /// Which slot each window goes to, as an index into `targets(count:display:)`
-    /// — in the same order as `windows`, which is their **front-to-back order on
-    /// screen**: geometry picks the quadrant, and the pile inside it is then dealt
-    /// by that order (`dealPilesByDepth`). `focused` is the window holding the
-    /// keyboard, if it is one of these; it is served first, out of `topSlots`.
-    /// `claude` are the windows with a session running in them, served next, out of
-    /// the quadrants no other window is in.
+    /// **Depth in a pile is z-order, and the front of a pile is earned.** The
+    /// window with the keyboard is dealt the front slot of its pile (it is the one
+    /// raised last, so anywhere else it would cover the windows lying on it); then
+    /// come the sessions **working right now** — `busy`, the spinner in their
+    /// title, not the idle ✳ (same request: *"sesiunile în lucru să vină
+    /// deasupra"*) — then everybody else in the order they already stand. A pile
+    /// whose members and stacking did not change gets exactly the slots it had,
+    /// because `cascade` depends on nothing but the quadrant and the count.
     ///
-    /// Only `focused` is exempt from the re-deal by depth: a window promoted for
-    /// running Claude is by construction alone in its quadrant, i.e. a pile of one,
-    /// which the re-deal skips anyway — and one that did *not* fit is an ordinary
-    /// member of an ordinary pile and has to be dealt like one, or the stack and
-    /// the cascade stop agreeing.
-    static func assign(windows: [Rect], display: Rect, focused: Int? = nil,
-                       claude: Set<Int> = []) -> [Int] {
-        let slots = targets(count: windows.count, display: display)
-        let placed = assign(windows: windows, targets: slots,
-                            pinning: focused, to: topSlots(count: windows.count, display: display),
-                            preferring: claude,
-                            to: wholeQuadrantSlots(count: windows.count, display: display))
-        return dealPilesByDepth(placed, count: windows.count, display: display, pinned: focused)
-    }
-
-    /// Target frame for every window, in the order given.
+    /// `claude` (every window with a session, idle or not) only decides who goes
+    /// first when windows are handed out — the loose ones and the one pulled into
+    /// an empty quadrant — so a session gets a whole quadrant before a bare shell
+    /// does. It does not reorder a pile: an idle session is not worth re-stacking
+    /// the ⌘` cycle for.
     static func frames(windows: [Rect], display: Rect, focused: Int? = nil,
-                       claude: Set<Int> = []) -> [Rect] {
+                       busy: Set<Int> = [], claude: Set<Int> = []) -> [Rect] {
         guard !windows.isEmpty else { return [] }
-        let slots = targets(count: windows.count, display: display)
-        return assign(windows: windows, display: display, focused: focused,
-                      claude: claude).map { slots[$0] }
-    }
+        let quads = quadrants(of: display)
 
-    /// Greedy nearest-pair matching: repeatedly take the closest window/slot pair
-    /// still unclaimed. Not provably the cheapest total, but **stable**, which is
-    /// worth more here — a window already sitting on a slot is at distance 0 and
-    /// takes it before any other pair is even considered, so a layout that is
-    /// already tiled reproduces itself exactly. Ties break on window order, so the
-    /// result never depends on dictionary or timing luck.
-    ///
-    /// It runs in three rounds, each one over a smaller claim on the screen:
-    ///
-    /// 1. `pinning` — the focused window takes the cheapest of `candidates`, the
-    ///    nearest of the biggest unobstructed slots, before anything else is
-    ///    matched. Nearest, not first, so that when the candidates tie (four
-    ///    windows, four equal quadrants) the pin lands on the slot the window
-    ///    already occupies and re-tiling stays the no-op it is meant to be.
-    /// 2. `preferring` — the terminals running a Claude session are matched
-    ///    against `visible`, the quadrants nothing is stacked on. Greedy, not in
-    ///    window order: taking the cost-0 pairs first is what keeps a screen that
-    ///    is already laid out from re-shuffling itself when ⌘` changes which
-    ///    session is front-most.
-    /// 3. everyone left, over everything left.
-    static func assign(windows: [Rect], targets: [Rect],
-                       pinning focused: Int? = nil, to candidates: [Int] = [],
-                       preferring claude: Set<Int> = [], to visible: [Int] = []) -> [Int] {
-        var out = [Int](repeating: -1, count: windows.count)
-        var takenSlot = [Bool](repeating: false, count: targets.count)
-
-        if let focused, windows.indices.contains(focused),
-           let slot = candidates.filter({ targets.indices.contains($0) })
-               .min(by: { cost(windows[focused], targets[$0]) < cost(windows[focused], targets[$1]) }) {
-            out[focused] = slot
-            takenSlot[slot] = true
+        /// Who deserves to be seen most, low first; ties keep the z-order.
+        func rank(_ i: Int) -> (Int, Int) {
+            (i == focused ? 0 : busy.contains(i) ? 1 : claude.contains(i) ? 2 : 3, i)
+        }
+        /// Same, for the front of a pile: idle sessions are not promoted there.
+        func pileRank(_ i: Int) -> (Int, Int) {
+            (i == focused ? 0 : busy.contains(i) ? 1 : 2, i)
         }
 
-        claim(claude.filter { $0 != focused }.sorted(), to: visible,
-              windows: windows, targets: targets, out: &out, takenSlot: &takenSlot)
-        claim(Array(windows.indices), to: Array(targets.indices),
-              windows: windows, targets: targets, out: &out, takenSlot: &takenSlot)
+        var members = [[Int]](repeating: [], count: quads.count)
+        var loose: [Int] = []
+        for i in windows.indices {
+            if let q = tiledQuadrant(of: windows[i], in: display) { members[q].append(i) }
+            else { loose.append(i) }
+        }
+
+        // 1. Loose windows, most deserving first, so they get the empty quadrants.
+        for i in loose.sorted(by: { rank($0) < rank($1) }) {
+            let (cx, cy) = windows[i].center
+            func distance(_ q: Int) -> Double {
+                let (qx, qy) = quads[q].center
+                return (qx - cx) * (qx - cx) + (qy - cy) * (qy - cy)
+            }
+            let empty = fillOrder.filter { members[$0].isEmpty }
+            let roomy = fillOrder.first { members[$0].count < depth(in: quads[$0]) }
+            let q = empty.min { distance($0) < distance($1) }
+                ?? roomy
+                ?? fillOrder.min { members[$0].count < members[$1].count }!
+            members[q].append(i)
+        }
+
+        // 2. No quadrant stays empty while another one is piled.
+        for q in fillOrder where members[q].isEmpty {
+            guard let from = fillOrder.max(by: { members[$0].count < members[$1].count }),
+                  members[from].count > 1,
+                  let pick = members[from].min(by: { rank($0) < rank($1) }) else { break }
+            members[from].removeAll { $0 == pick }
+            members[q].append(pick)
+        }
+
+        // 3. Each pile dealt front to back: front-most member, smallest slot.
+        var out = windows
+        for (q, ms) in members.enumerated() where !ms.isEmpty {
+            let slots = cascade(count: ms.count, in: quads[q])
+            for (k, i) in ms.sorted(by: { pileRank($0) < pileRank($1) }).enumerated() {
+                out[i] = slots[ms.count - 1 - k]
+            }
+        }
         return out
     }
 
-    /// One greedy round: hand `slots` to `wanted`, cheapest pair first, skipping
-    /// whatever an earlier round has already settled. Anything left unmatched —
-    /// more windows than slots, which is the normal case for round 2 — simply falls
-    /// through to the round after it.
-    private static func claim(_ wanted: [Int], to slots: [Int],
-                              windows: [Rect], targets: [Rect],
-                              out: inout [Int], takenSlot: inout [Bool]) {
-        var pairs: [(cost: Int, w: Int, t: Int)] = []
-        pairs.reserveCapacity(wanted.count * slots.count)
-        for w in wanted where windows.indices.contains(w) && out[w] == -1 {
-            for t in slots where targets.indices.contains(t) && !takenSlot[t] {
-                pairs.append((cost(windows[w], targets[t]), w, t))
-            }
-        }
-        pairs.sort {
-            if $0.cost != $1.cost { return $0.cost < $1.cost }
-            if $0.w != $1.w { return $0.w < $1.w }
-            return $0.t < $1.t
-        }
-        for p in pairs where out[p.w] == -1 && !takenSlot[p.t] {
-            out[p.w] = p.t
-            takenSlot[p.t] = true
-        }
+    /// Whether a window is already on `slot`, so writing the frame again would only
+    /// make Terminal reflow for nothing. Same corner, and a size within a character
+    /// cell of the slot's — Terminal rounds sizes to whole cells, **either way**:
+    /// measured 2026-12-03, a 862×540 slot came back 867×530.
+    static func isInPlace(_ window: Rect, on slot: Rect) -> Bool {
+        window.x == slot.x && window.y == slot.y
+            && abs(slot.w - window.w) <= cellSlack
+            && abs(slot.h - window.h) <= cellSlack
     }
 
-    /// How far a window is from a slot: corner distance, plus half the size
-    /// mismatch. Corners separate the windows of one pile from each other; the
-    /// size term separates a whole quadrant from a window merely sitting in its
-    /// top-left corner, which share a corner exactly.
-    private static func cost(_ a: Rect, _ b: Rect) -> Int {
-        abs(a.x - b.x) + abs(a.y - b.y) + (abs(a.w - b.w) + abs(a.h - b.h)) / 2
+    /// The most a Terminal window's size comes back off the size it was given.
+    static let cellSlack = 24
+
+    // MARK: - Shrink animation
+
+    /// Whether the window being typed in is **big** — at least half the screen — and
+    /// is about to land in a slot clearly smaller than itself. Then the jump is
+    /// animated instead of done in one go (2026-12-03: *"dacă când apăs e un
+    /// terminal în față mare, animează-l cât se micșorează într-unul dintre
+    /// cadrane"*): a full-screen terminal that vanishes into a quarter in one frame
+    /// leaves the eye with no idea which quarter it went to, and it is the one
+    /// window you were reading. A window already about quadrant-sized moves too
+    /// little for an animation to tell you anything, so it still just snaps.
+    static func shrinksVisibly(from: Rect, to: Rect, display: Rect) -> Bool {
+        let area = from.w * from.h
+        return area * 2 >= display.w * display.h && area * 2 >= to.w * to.h * 3
+    }
+
+    /// The frame `progress` (0…1) of the way from `a` to `b`, eased out (cubic):
+    /// it leaves fast and settles gently, so the eye follows it to where it lands.
+    static func frame(from a: Rect, to b: Rect, progress: Double) -> Rect {
+        let t = min(max(progress, 0), 1)
+        let e = 1 - pow(1 - t, 3)
+        func mix(_ p: Int, _ q: Int) -> Int { p + Int((Double(q - p) * e).rounded()) }
+        return Rect(x: mix(a.x, b.x), y: mix(a.y, b.y), w: mix(a.w, b.w), h: mix(a.h, b.h))
     }
 
 }

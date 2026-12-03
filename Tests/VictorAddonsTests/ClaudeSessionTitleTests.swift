@@ -64,4 +64,14 @@ final class ClaudeSessionTitleTests: XCTestCase {
     func testLeadingSpaceDoesNotHideTheStar() {
         XCTAssertTrue(ClaudeSessionTitle.isClaudeSession(title: "  ✳ workspace"))
     }
+
+    /// ✳ is where Claude Code parks the marker at the prompt; any other frame is
+    /// the spinner, i.e. a turn in progress.
+    func testOnlyASpinnerFrameMeansTheSessionIsWorking() {
+        XCTAssertTrue(ClaudeSessionTitle.isWorking(title: "◑ Aliniere terminale cmd-opt-a"))
+        XCTAssertTrue(ClaudeSessionTitle.isWorking(title: "✻ workspace — something"))
+        XCTAssertFalse(ClaudeSessionTitle.isWorking(title: "✳ workspace — SRL în procesare"))
+        XCTAssertFalse(ClaudeSessionTitle.isWorking(title: "~/workspace"))
+        XCTAssertFalse(ClaudeSessionTitle.isWorking(title: nil))
+    }
 }

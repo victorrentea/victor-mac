@@ -32,37 +32,28 @@ enum TerminalTiler {
     /// (⌘⌃T / ⌘⌃C) tiles the screen it just landed on and leaves the
     /// windows on every other screen exactly where they were — the gesture said
     /// "make room here", not "rearrange all my monitors".
-    /// **Tiling never moves the keyboard, and it gives it the best seat.** The
-    /// window that was being typed in is noted before anything is moved: it is
-    /// pinned to the largest slot nothing else is stacked on top of
-    /// (`TerminalTileLayout.topSlots` — in practice a whole quadrant, usually the
-    /// top-left, since `fillOrder` piles the bottom of the screen first), and it is
-    /// raised once more at the very end, so it is the one left focused. Arranging
-    /// windows is not a reason to make the next keystrokes land in a different
-    /// terminal, and the terminal being typed in is the one that should be big and
-    /// unobstructed. Those two used to collide when the focused window sat at the
-    /// back of a pile — raising it last covered the windows lying on it; now it is
-    /// never at the back of a pile in the first place.
     ///
-    /// **A terminal with a Claude session in it stays in sight.** Before the pins
-    /// are handed out, every window's title is read: Claude Code names the window
-    /// it runs in (`✳ folder — what the session is about`, see
-    /// `ClaudeSessionTitle`), so the sessions are the windows wearing a star and
-    /// the bare shells are the ones that are not. The sessions get first refusal on
-    /// the quadrants nobody else is in, and the shells are the ones pushed to the
-    /// bottom of a pile (2026-09-11: *"să pui vizibile … terminalele în care
-    /// găsești [Claude] instances în rulare"*). Where there are more sessions than
-    /// free quadrants — a dozen of them is an ordinary afternoon here — the extras
-    /// are tiled like anything else; the rule is a preference, not a promise.
+    /// **Where each window goes is `TerminalTileLayout.frames`**, and since
+    /// 2026-12-03 that means: a terminal already tiled stays in its quadrant, the
+    /// loose ones (a full-screen one in front, a fresh one, a dragged one) are put
+    /// into empty quadrants or onto a pile, and inside a pile the front belongs to
+    /// the window with the keyboard and then to the sessions working right now.
+    /// A window already on its slot is not written at all (`isInPlace`), so
+    /// Terminal does not reflow what did not move.
     ///
-    /// **Tiling does not renumber ⌘`.** The windows come out of it stacked exactly
-    /// as they went in (`raisePreservingOrder`), because macOS walks an app's
-    /// windows with ⌘` / ⌘⇧` in z-order: re-stacking them means that "the terminal
-    /// I was in a moment ago" is a different terminal after a tile than it was
-    /// before it. The pile still has to read from big to small, and depth in a pile
-    /// *is* z-order — so the pile is made to fit the stack rather than the stack
-    /// the pile: `TerminalTileLayout.dealPilesByDepth` gives the deepest slot of a
-    /// quadrant to whichever of its windows is already the back-most.
+    /// **Tiling never moves the keyboard.** The window that was being typed in is
+    /// noted before anything is moved and raised once more at the very end, so it
+    /// is the one left focused; it was dealt the front of its pile, so raising it
+    /// covers nothing. If it was big — half the screen or more — it **glides** into
+    /// its slot instead of jumping (`animateFrame`), last, so the windows it
+    /// uncovers are already in place.
+    ///
+    /// **The stacking is left as it was, except for the front of the piles.** The
+    /// windows are raised back in exactly their old order (`raisePreservingOrder`),
+    /// because macOS walks an app's windows with ⌘` / ⌘⇧` in z-order and a tile
+    /// must not renumber that walk. Only the sessions at work are raised on top of
+    /// it — their slot is the front of the pile, and depth in a pile is z-order —
+    /// and then the focused window.
     static func tile(onDisplay displayID: CGDirectDisplayID? = nil) {
         let displays = getDisplays()
         let focused = focusedWindow()
@@ -77,28 +68,68 @@ enum TerminalTiler {
         }
 
         var tiled: [AXUIElement] = []
+        var working: [AXUIElement] = []
+        var shrink: (win: AXUIElement, from: Rect, to: Rect)?
         for (di, ws) in groups {
             if let displayID, displays[di].id != displayID { continue }
-            let slots = TerminalTileLayout.targets(count: ws.count, display: displays[di].usable)
-            let assignment = TerminalTileLayout.assign(
+            let busy = Set(ws.indices.filter { ClaudeSessionTitle.isWorking(title: ws[$0].title) })
+            let frames = TerminalTileLayout.frames(
                 windows: ws.map { $0.rect }, display: displays[di].usable,
                 focused: focused.flatMap { f in ws.firstIndex { CFEqual($0.win, f) } },
+                busy: busy,
                 claude: Set(ws.indices.filter {
                     ClaudeSessionTitle.isClaudeSession(title: ws[$0].title)
                 }))
             for (i, w) in ws.enumerated() {
-                let f = slots[assignment[i]]
+                let f = frames[i]
+                if TerminalTileLayout.isInPlace(w.rect, on: f) { continue }
+                if let focused, CFEqual(w.win, focused),
+                   TerminalTileLayout.shrinksVisibly(from: w.rect, to: f, display: displays[di].usable) {
+                    shrink = (w.win, w.rect, f)
+                    continue
+                }
                 setWindowFrame(w.win, x: f.x, y: f.y, w: f.w, h: f.h)
             }
             tiled.append(contentsOf: ws.map { $0.win })
+            working.append(contentsOf: busy.sorted(by: >).map { ws[$0].win })
         }
 
         raisePreservingOrder(wins.map { $0.win }, touched: tiled)
+
+        // The sessions at work were dealt the front of their piles: put them there
+        // in z too, back-most first so their own order among themselves survives.
+        for win in working where !(focused.map { CFEqual($0, win) } ?? false) {
+            AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+        }
 
         // Last word: the keyboard goes back where it was.
         if let focused { AXUIElementPerformAction(focused, kAXRaiseAction as CFString) }
 
         bringTerminalForward()
+
+        // The big terminal shrinks last, in front, so the windows it uncovers are
+        // already sitting in their quadrants as it pulls away from them.
+        if let shrink { animateFrame(shrink.win, from: shrink.from, to: shrink.to) }
+    }
+
+    /// Glide `win` from `from` to `to` in ~0.3 s instead of jumping there — see
+    /// `TerminalTileLayout.shrinksVisibly` for when. Paced by the clock, not by a
+    /// frame count: every resize makes Terminal reflow its text, so one step can
+    /// take anything from 2 to 20 ms, and a fixed number of steps would make the
+    /// glide slower the busier the window. Size is set before position because the
+    /// window is shrinking: moved first at its old size it would hang off the
+    /// screen edge for a step and macOS would clamp it back. The last step is the
+    /// exact target, so the end state is the same as an instant tile.
+    private static func animateFrame(_ win: AXUIElement, from: Rect, to: Rect,
+                                     duration: TimeInterval = 0.3) {
+        let start = Date()
+        while true {
+            let t = Date().timeIntervalSince(start) / duration
+            let f = t >= 1 ? to : TerminalTileLayout.frame(from: from, to: to, progress: t)
+            setWindowFrame(win, x: f.x, y: f.y, w: f.w, h: f.h, sizeFirst: true)
+            if t >= 1 { break }
+            Thread.sleep(forTimeInterval: 1.0 / 60)
+        }
     }
 
     /// **The tile ends with Terminal as the frontmost app.** `kAXRaiseAction`
@@ -239,15 +270,21 @@ enum TerminalTiler {
         return CFBooleanGetValue((value as! CFBoolean))
     }
 
-    private static func setWindowFrame(_ win: AXUIElement, x: Int, y: Int, w: Int, h: Int) {
+    private static func setWindowFrame(_ win: AXUIElement, x: Int, y: Int, w: Int, h: Int,
+                                       sizeFirst: Bool = false) {
         var point = CGPoint(x: x, y: y)
-        if let posValue = AXValueCreate(.cgPoint, &point) {
-            AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, posValue)
-        }
         var size = CGSize(width: w, height: h)
-        if let sizeValue = AXValueCreate(.cgSize, &size) {
-            AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sizeValue)
+        let setPosition = {
+            if let posValue = AXValueCreate(.cgPoint, &point) {
+                AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, posValue)
+            }
         }
+        let setSize = {
+            if let sizeValue = AXValueCreate(.cgSize, &size) {
+                AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sizeValue)
+            }
+        }
+        if sizeFirst { setSize(); setPosition() } else { setPosition(); setSize() }
     }
 
     /// Read an `AXValue`-wrapped struct (CGPoint/CGSize) attribute off `el`.
