@@ -46,6 +46,21 @@ final class RetinaShareResolution {
     /// Switch to Default or restore, from the setting and `sharing`. Idempotent.
     func apply() {
         guard let id = RetinaRefreshCap.builtInDisplay(), let current = CGDisplayCopyDisplayMode(id) else { return }
+        // A projector mirroring the Retina owns its mode: the arrangement set 1920×1080 so the
+        // room TV is filled edge to edge. On 2026-12-03 a Zoom share switched it to 1728×1117
+        // mid-mirror, the Retina+TV mirror set came back as the **main** display, and the next
+        // PowerPoint show broke the mirror and put Presenter View on the room's screen until
+        // 🖥️ Arrange Monitors. So mid-mirror nothing is switched, and a mode saved before the
+        // projector came is dropped, not restored over the arrangement's 1080p.
+        if CGDisplayIsInMirrorSet(id) != 0 {
+            if RetinaShareResolutionSettings.restoreMode != nil {
+                RetinaShareResolutionSettings.restoreMode = nil
+                overlayInfo("🔻 RetinaShareResolution: Retina mirrored → saved mode dropped, the projector arrangement owns it")
+            } else if RetinaShareResolutionSettings.isEnabled && sharing {
+                overlayInfo("🔻 RetinaShareResolution: Retina mirrored to a projector → left at \(current.width)×\(current.height)")
+            }
+            return
+        }
         if RetinaShareResolutionSettings.isEnabled && sharing {
             guard let target = Self.defaultMode(of: id, hz: current.refreshRate) else {
                 overlayInfo("🔻 RetinaShareResolution: no Default mode on the Retina")
