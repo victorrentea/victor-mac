@@ -67,6 +67,12 @@ final class RetinaRefreshCap {
     /// (our own included) only re-checks.
     func apply() {
         guard let id = Self.builtInDisplay(), let current = CGDisplayCopyDisplayMode(id) else { return }
+        // A projector owns the Retina's mode (`RetinaModeGuard`): no cap, and no 120 Hz put
+        // back over the arrangement's 1080p when Zoom quits mid-mirror.
+        if RetinaModeGuard.projectorOwnsRetina(id) {
+            dropSavedHzUnderProjector()
+            return
+        }
         if RetinaRefreshCapSettings.isEnabled && meeting {
             guard current.refreshRate > Self.capHz + 0.5 else { return }
             guard let capped = Self.mode(of: id, like: current, hz: Self.capHz) else {
@@ -82,8 +88,13 @@ final class RetinaRefreshCap {
     }
 
     /// The refresh from before the cap, if there is one to give back.
+    /// Also called straight from `applicationWillTerminate`, so it checks the guard itself.
     func restore() {
         guard let hz = RetinaRefreshCapSettings.restoreHz else { return }
+        if let id = Self.builtInDisplay(), RetinaModeGuard.projectorOwnsRetina(id) {
+            dropSavedHzUnderProjector()
+            return
+        }
         RetinaRefreshCapSettings.restoreHz = nil
         guard let id = Self.builtInDisplay(), let current = CGDisplayCopyDisplayMode(id),
               abs(current.refreshRate - hz) > 0.5,
@@ -92,10 +103,18 @@ final class RetinaRefreshCap {
         overlayInfo("🎞️ RetinaRefreshCap: Retina back to \(Int(hz)) Hz (err \(err))")
     }
 
+    /// A refresh saved before the projector came is not put over the arrangement's mode.
+    private func dropSavedHzUnderProjector() {
+        guard let hz = RetinaRefreshCapSettings.restoreHz else { return }
+        RetinaRefreshCapSettings.restoreHz = nil
+        overlayInfo("🎞️ RetinaRefreshCap: projector attached → saved \(Int(hz)) Hz dropped, the arrangement owns the Retina")
+    }
+
     func snapshotJSON() -> String {
         let hz = Self.builtInDisplay().flatMap(CGDisplayCopyDisplayMode)?.refreshRate ?? 0
         let o: [String: Any] = ["enabled": RetinaRefreshCapSettings.isEnabled, "meeting": meeting,
-                                "retinaHz": hz, "restoreHz": RetinaRefreshCapSettings.restoreHz ?? 0]
+                                "retinaHz": hz, "restoreHz": RetinaRefreshCapSettings.restoreHz ?? 0,
+                                "projectorAttached": RetinaModeGuard.projectorAttached]
         let data = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
         return String(data: data, encoding: .utf8) ?? "{}"
     }

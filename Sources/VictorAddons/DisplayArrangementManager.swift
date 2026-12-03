@@ -166,7 +166,8 @@ final class DisplayArrangementManager {
             // right DELL 108 pt off the Retina, the top one 12 pt off centre).
             // A no-op when everything is in place.
             if displays.hasKnownExternal { closeUpHomeLayout(); return }
-            overlayInfo("Display change ignored (scene unchanged: \(describe(target)))")
+            if repairMainDisplayIfLost(scene: target, displays: displays) { return }
+            overlayInfo("Display change ignored (scene unchanged: \(describe(target)); \(describeMainAndRetina(displays)))")
             return
         }
         lastScene = target
@@ -249,6 +250,44 @@ final class DisplayArrangementManager {
         }
     }
 
+    /// When the last main-display repair ran (`repairMainDisplayIfLost`), for its rate limit.
+    private var lastMainRepair: Date?
+
+    /// The safety net behind "act only once per scene" (2026-12-03): same monitors, the
+    /// projector still mirroring the Retina, yet the ASUS is no longer the main display —
+    /// the state in which PowerPoint breaks the mirror and gives the room Presenter View.
+    /// It came from a Retina mode change that day (now refused, `RetinaModeGuard`) and
+    /// "somehow" on 2026-10-29, so it is repaired whatever caused it: **origins only**,
+    /// no mode or mirror change, so the room TV doesn't blink. Gated on an intact mirror,
+    /// so it never fights PowerPoint while a show has the mirror broken (the 2026-10-29
+    /// re-mirror loop), and at most once per `ProjectorMainRepair.minInterval`.
+    /// True when it acted.
+    private func repairMainDisplayIfLost(scene: Scene, displays: DisplaySet) -> Bool {
+        guard let retina = displays.retina else { return false }
+        let since = lastMainRepair.map { Date().timeIntervalSince($0) }
+        guard ProjectorMainRepair.needed(
+            projectorScene: scene.projector,
+            asusPresent: displays.asus != nil,
+            projectorMirrorsRetina: displays.projector.map { CGDisplayMirrorsDisplay($0) == retina } ?? false,
+            asusIsMain: displays.asus.map { CGMainDisplayID() == $0 } ?? false,
+            secondsSinceLastRepair: since) else { return false }
+        lastMainRepair = Date()
+        applyAttempt = 0
+        isApplying = true
+        overlayInfo("Main display lost under the projector (\(describeMainAndRetina(displays))) — putting the ASUS back as main, origins only")
+        applyOrigins(scene: scene, displays: displays,
+                     banner: "🖥️ ASUS main again (Retina 1080p \(AsusSide.preferred == .right ? "left" : "right"))")
+        scheduleApplyingReset()
+        return true
+    }
+
+    private func describeMainAndRetina(_ d: DisplaySet) -> String {
+        let main = CGMainDisplayID()
+        let who = main == d.asus ? "ASUS" : main == d.retina ? "Retina" : "display \(main)"
+        let mode = d.retina.flatMap(CGDisplayCopyDisplayMode).map { "\($0.width)×\($0.height) px=\($0.pixelWidth)" } ?? "?"
+        return "main=\(who), Retina \(mode)"
+    }
+
     /// The presentation signal: some connected display cannot be attributed to
     /// Victor's own gear. An **anonymous mirror slave counts** — staying silent
     /// through a real room-TV session is a worse failure than arming the warning
@@ -261,6 +300,7 @@ final class DisplayArrangementManager {
     /// flipped. `notifyUnknownExternal(present)` runs on the main queue already
     /// (start / debounced evaluate / refresh all do).
     private func notifyUnknownExternal(_ present: Bool) {
+        RetinaModeGuard.projectorAttached = present
         guard present != lastUnknownExternal else { return }
         lastUnknownExternal = present
         onUnknownExternalChanged?(present)
@@ -847,5 +887,17 @@ final class DisplayArrangementManager {
         return "retina=\(nm(d.retina)) asus=\(nm(d.asus)) projector=\(nm(d.projector))"
             + (d.extraExternals.isEmpty ? "" : " extra=\(d.extraExternals.map { nm($0) }.joined(separator: ","))")
             + (d.unidentified.isEmpty ? "" : " anonymous=\(d.unidentified.count)")
+    }
+}
+
+/// Pure decision for `DisplayArrangementManager.repairMainDisplayIfLost`.
+enum ProjectorMainRepair {
+    /// One repair per 10 s at most: a cause that keeps taking main away is logged, not fought.
+    static let minInterval: TimeInterval = 10
+
+    static func needed(projectorScene: Bool, asusPresent: Bool, projectorMirrorsRetina: Bool,
+                       asusIsMain: Bool, secondsSinceLastRepair: TimeInterval?) -> Bool {
+        guard projectorScene, asusPresent, projectorMirrorsRetina, !asusIsMain else { return false }
+        return secondsSinceLastRepair.map { $0 >= minInterval } ?? true
     }
 }

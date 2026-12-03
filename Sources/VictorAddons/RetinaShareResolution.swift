@@ -46,18 +46,10 @@ final class RetinaShareResolution {
     /// Switch to Default or restore, from the setting and `sharing`. Idempotent.
     func apply() {
         guard let id = RetinaRefreshCap.builtInDisplay(), let current = CGDisplayCopyDisplayMode(id) else { return }
-        // A projector mirroring the Retina owns its mode: the arrangement set 1920×1080 so the
-        // room TV is filled edge to edge. On 2026-12-03 a Zoom share switched it to 1728×1117
-        // mid-mirror, the Retina+TV mirror set came back as the **main** display, and the next
-        // PowerPoint show broke the mirror and put Presenter View on the room's screen until
-        // 🖥️ Arrange Monitors. So mid-mirror nothing is switched, and a mode saved before the
-        // projector came is dropped, not restored over the arrangement's 1080p.
-        if CGDisplayIsInMirrorSet(id) != 0 {
-            if RetinaShareResolutionSettings.restoreMode != nil {
-                RetinaShareResolutionSettings.restoreMode = nil
-                overlayInfo("🔻 RetinaShareResolution: Retina mirrored → saved mode dropped, the projector arrangement owns it")
-            } else if RetinaShareResolutionSettings.isEnabled && sharing {
-                overlayInfo("🔻 RetinaShareResolution: Retina mirrored to a projector → left at \(current.width)×\(current.height)")
+        // A projector owns the Retina's mode (`RetinaModeGuard`, the 2026-12-03 incident).
+        if RetinaModeGuard.projectorOwnsRetina(id) {
+            if !dropSavedModeUnderProjector(), RetinaShareResolutionSettings.isEnabled && sharing {
+                overlayInfo("🔻 RetinaShareResolution: projector attached → Retina left at \(current.width)×\(current.height)")
             }
             return
         }
@@ -68,7 +60,8 @@ final class RetinaShareResolution {
             }
             guard current.width != target.width || current.height != target.height
                     || current.pixelWidth != target.pixelWidth else { return }   // already Default
-            if RetinaShareResolutionSettings.restoreMode == nil {
+            if RetinaShareResolutionSettings.restoreMode == nil,
+               RetinaModeGuard.isRestorable(width: current.width, pixelWidth: current.pixelWidth) {
                 RetinaShareResolutionSettings.restoreMode = [current.width, current.height, current.pixelWidth, current.pixelHeight]
             }
             let err = Self.set(target, on: id)
@@ -79,8 +72,13 @@ final class RetinaShareResolution {
     }
 
     /// The Retina mode from before the share, if there is one to give back.
+    /// Also called straight from `applicationWillTerminate`, so it checks the guard itself.
     func restore() {
         guard let saved = RetinaShareResolutionSettings.restoreMode else { return }
+        if let id = RetinaRefreshCap.builtInDisplay(), RetinaModeGuard.projectorOwnsRetina(id) {
+            dropSavedModeUnderProjector()
+            return
+        }
         RetinaShareResolutionSettings.restoreMode = nil
         guard let id = RetinaRefreshCap.builtInDisplay(), let current = CGDisplayCopyDisplayMode(id),
               current.pixelWidth != saved[2] || current.pixelHeight != saved[3],
@@ -89,11 +87,22 @@ final class RetinaShareResolution {
         overlayInfo("🔻 RetinaShareResolution: share over → Retina back to \(back.pixelWidth)×\(back.pixelHeight) (err \(err))")
     }
 
+    /// A mode saved before the projector came is not put over the arrangement's 1080p.
+    /// True when there was one to drop.
+    @discardableResult
+    private func dropSavedModeUnderProjector() -> Bool {
+        guard RetinaShareResolutionSettings.restoreMode != nil else { return false }
+        RetinaShareResolutionSettings.restoreMode = nil
+        overlayInfo("🔻 RetinaShareResolution: projector attached → saved mode dropped, the arrangement owns the Retina")
+        return true
+    }
+
     func snapshotJSON() -> String {
         let m = RetinaRefreshCap.builtInDisplay().flatMap(CGDisplayCopyDisplayMode)
         let o: [String: Any] = ["enabled": RetinaShareResolutionSettings.isEnabled, "sharing": sharing,
                                 "retina": m.map { "\($0.width)x\($0.height) px=\($0.pixelWidth)x\($0.pixelHeight) @\(Int($0.refreshRate))" } ?? "",
-                                "restoreMode": RetinaShareResolutionSettings.restoreMode ?? []]
+                                "restoreMode": RetinaShareResolutionSettings.restoreMode ?? [],
+                                "projectorAttached": RetinaModeGuard.projectorAttached]
         let data = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data()
         return String(data: data, encoding: .utf8) ?? "{}"
     }
