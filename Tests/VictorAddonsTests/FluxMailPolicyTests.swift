@@ -395,4 +395,54 @@ final class FluxMailPolicyTests: XCTestCase {
                               labels: ["received"])
         XCTAssertTrue(FluxMailPolicy.strangerMail(in: [claimed], since: epoch, seen: []).isEmpty)
     }
+
+    // MARK: Feed mail — `victor.flux+<tag>@agentmail.to` is for cron jobs, never for the agent
+
+    func testFeedTagIsReadFromAPlusAddress() {
+        XCTAssertEqual(
+            FluxMailPolicy.feedTag(recipients: ["victor.flux+couriers@agentmail.to"]), "couriers")
+        XCTAssertEqual(
+            FluxMailPolicy.feedTag(recipients: ["victorrentea@gmail.com",
+                                                "Feeds <Victor.Flux+Couriers@AgentMail.to>"]),
+            "couriers")
+    }
+
+    func testPlainInboxAndLookalikesAreNotFeeds() {
+        XCTAssertNil(FluxMailPolicy.feedTag(recipients: ["victor.flux@agentmail.to"]))
+        XCTAssertNil(FluxMailPolicy.feedTag(recipients: ["victor.flux+@agentmail.to"]))
+        XCTAssertNil(FluxMailPolicy.feedTag(recipients: ["victor.flux+x@agentmail.to.evil.com"]))
+        XCTAssertNil(FluxMailPolicy.feedTag(recipients: ["notvictor.flux+x@agentmail.to"]))
+        XCTAssertNil(FluxMailPolicy.feedTag(recipients: []))
+    }
+
+    /// The point of the tag: a feed mail starts no agent — not even when it
+    /// really is from Victor — and is not forwarded back as a stranger's.
+    func testFeedMailIsNeitherTaskNorStranger() {
+        var mine = message(from: "victorrentea@gmail.com", at: fresh)
+        mine.feedTag = "couriers"
+        var fan = message(from: "FAN Courier <noreply@fancourier.ro>", id: "f1", at: fresh)
+        fan.feedTag = "couriers"
+        XCTAssertTrue(FluxMailPolicy.newMail(in: [mine, fan], since: epoch, seen: []).isEmpty)
+        XCTAssertTrue(FluxMailPolicy.strangerMail(in: [mine, fan], since: epoch, seen: []).isEmpty)
+    }
+
+    /// A Gmail auto-forward keeps `To:` = Victor's Gmail; only `X-Forwarded-To`
+    /// names the plus address. Shape copied from a live forward (3 Dec 2026).
+    func testParseReadsFeedTagFromGmailForwardHeader() throws {
+        let json = """
+            {"messages":[
+              {"message_id":"<fwd@mail.gmail.com>","from":"FAN Courier <noreply@fancourier.ro>",
+               "to":["victorrentea@gmail.com"],"subject":"Azi iti livram","thread_id":"t9",
+               "timestamp":"2026-12-03T21:17:14.000Z","labels":["received","unread"],
+               "headers":{"Delivered-To":"victorrentea@gmail.com",
+                          "X-Forwarded-For":"victorrentea@gmail.com victor.flux+couriers@agentmail.to",
+                          "X-Forwarded-To":"victor.flux+couriers@agentmail.to"}},
+              {"message_id":"<plain@mail.gmail.com>","from":"Victor Rentea <victorrentea@gmail.com>",
+               "to":["victor.flux@agentmail.to"],"subject":"task","thread_id":"t8",
+               "timestamp":"2026-12-03T21:18:14.000Z","labels":["received","unread"]}
+            ]}
+            """
+        let parsed = try XCTUnwrap(FluxInboxPoller.parse(Data(json.utf8)))
+        XCTAssertEqual(parsed.map(\.feedTag), ["couriers", nil])
+    }
 }

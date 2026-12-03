@@ -20,6 +20,10 @@ struct FluxMessage: Equatable {
     /// AgentMail labels. `unread` is the **claim token**: it is cleared the
     /// moment we start processing a message, so no second agent can pick it up.
     let labels: [String]
+    /// The `<tag>` of a `victor.flux+<tag>@agentmail.to` address this message was
+    /// sent or auto-forwarded to, if any. Such mail is a **feed** for a cron job
+    /// (`+couriers` → `fan-pin`), never a task: see `FluxMailPolicy.feedTag`.
+    var feedTag: String? = nil
 
     /// Not yet claimed by an agent run.
     var isUnprocessed: Bool { labels.contains("unread") }
@@ -102,6 +106,37 @@ enum FluxMailPolicy {
         isTrustedAddress(message.from) && isAuthenticated(message.authenticationResults)
     }
 
+    /// The `<tag>` of the first `victor.flux+<tag>@agentmail.to` among `recipients`.
+    ///
+    /// **Plus-addressed mail is a feed, not a task** (2026-12-03). Gmail filters
+    /// auto-forward recurring machine mail here (`+couriers`: FAN Courier's
+    /// "Azi îți livrăm"), and a cron job reads it over REST. This app must leave
+    /// it completely alone: no agent, and no "stranger" forward back to Gmail —
+    /// that forward would land in the very mailbox the filter reads from.
+    ///
+    /// `recipients` is everything that can carry the plus address: `to`, `cc`,
+    /// and Gmail's `X-Forwarded-To`. The last one is the one that matters — an
+    /// auto-forward keeps the original `To:` (Victor's Gmail) and only the
+    /// header names the plus address (measured on a live forward).
+    ///
+    /// Any sender can put a plus address or that header on a mail. That is safe
+    /// because a tag only ever **removes** power: tagged mail can no longer start
+    /// an agent or be forwarded, it can only sit unread for its cron job, which
+    /// checks the sender for itself. A tag is never a way *in*.
+    static func feedTag(recipients: [String]) -> String? {
+        let inbox = FluxInboxPoller.inboxId.lowercased()
+        guard let at = inbox.firstIndex(of: "@") else { return nil }
+        let prefix = inbox[..<at] + "+"
+        let suffix = String(inbox[at...])
+        for recipient in recipients {
+            guard let address = address(fromHeader: recipient),
+                  address.hasPrefix(prefix), address.hasSuffix(suffix) else { continue }
+            let tag = address.dropFirst(prefix.count).dropLast(suffix.count)
+            if !tag.isEmpty { return String(tag) }
+        }
+        return nil
+    }
+
     /// Whether a poll may run at all.
     ///
     /// Scheduled ticks run **only on AC power** — landing on battery skips the
@@ -152,6 +187,7 @@ enum FluxMailPolicy {
             .filter { $0.timestamp > watermark }
             .filter { !seen.contains($0.messageId) }
             .filter { $0.isUnprocessed }
+            .filter { $0.feedTag == nil }
             .filter { isTrusted($0) }
             .sorted { $0.timestamp < $1.timestamp }
     }
@@ -202,6 +238,7 @@ enum FluxMailPolicy {
             .filter { $0.timestamp > watermark }
             .filter { !seen.contains($0.messageId) }
             .filter { $0.isUnprocessed }
+            .filter { $0.feedTag == nil }
             .filter { !isTrusted($0) }
             .sorted { $0.timestamp < $1.timestamp }
     }
@@ -756,8 +793,20 @@ final class FluxInboxPoller {
                 timestamp: timestamp,
                 authenticationResults: auth,
                 threadId: item["thread_id"] as? String ?? "",
-                labels: item["labels"] as? [String] ?? [])
+                labels: item["labels"] as? [String] ?? [],
+                feedTag: FluxMailPolicy.feedTag(recipients: recipients(of: item, headers: headers)))
         }
+    }
+
+    /// Every address a message was delivered to: `to`, `cc`, and the addresses in
+    /// Gmail's `X-Forwarded-To` header (an auto-forward keeps the original `To:`).
+    static func recipients(of item: [String: Any], headers: [String: String]) -> [String] {
+        let forwarded = headers.first {
+            $0.key.caseInsensitiveCompare("X-Forwarded-To") == .orderedSame
+        }?.value ?? ""
+        return (item["to"] as? [String] ?? [])
+            + (item["cc"] as? [String] ?? [])
+            + forwarded.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
     }
 
     /// AgentMail's own DKIM/DMARC verdict, rendered as an `Authentication-Results`
