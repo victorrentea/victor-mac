@@ -242,6 +242,8 @@ private let VK_I: CGKeyCode = 0x22
     /// meanwhile (`RightScrollZoom`). Tap thread only.
     private var rightScrollZoom = RightScrollZoom()
     private var rightScrollZoomPress: CGEvent?
+    /// The release of a title-bar double-click whose press we swallowed.
+    private var swallowLeftUp = false
     /// The tap thread's run loop, so the second-⌥-held check runs there too.
     private var tapRunLoop: CFRunLoop?
 
@@ -594,7 +596,12 @@ private let VK_I: CGKeyCode = 0x22
             CGEventMask(1 << CGEventType.rightMouseDown.rawValue) |
             CGEventMask(1 << CGEventType.rightMouseUp.rawValue) |
             CGEventMask(1 << CGEventType.rightMouseDragged.rawValue) |
-            CGEventMask(1 << CGEventType.scrollWheel.rawValue)
+            CGEventMask(1 << CGEventType.scrollWheel.rawValue) |
+            // 🪟 A double-click on a title bar fills ↔ restores with a glide
+            // (`TitleBarDoubleClick`). Every left click now crosses this tap;
+            // only a second press (`clickState == 2`) does any work.
+            CGEventMask(1 << CGEventType.leftMouseDown.rawValue) |
+            CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
 
         let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -734,6 +741,24 @@ private let VK_I: CGKeyCode = 0x22
                 if historyOpen && !hasCmdFlag { self?.onClipboardHistoryCommandReleased?() }
             }
             return Unmanaged.passUnretained(event)
+        }
+
+        // 🪟 Second press of a double-click on a title bar → our gliding fill ↔
+        // restore instead of macOS's instant Zoom. Press and release both
+        // swallowed, so the app never sees the double-click (`TitleBarDoubleClick`).
+        if type == .leftMouseDown {
+            if event.getIntegerValueField(.mouseEventClickState) == 2,
+               event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
+               let window = TitleBarDoubleClick.window(at: event.location) {
+                swallowLeftUp = true
+                DispatchQueue.global(qos: .userInteractive).async {
+                    WindowScreenMove.toggleFill(window: window)
+                }
+                return nil
+            }
+        } else if type == .leftMouseUp, swallowLeftUp {
+            swallowLeftUp = false
+            return nil
         }
 
         // 🖱️ Right button held + wheel → ShareZoom (`RightScrollZoom`). The press

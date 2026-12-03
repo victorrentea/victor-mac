@@ -75,6 +75,8 @@ enum WindowScreenMove {
     /// found no memory and just filled again (2026-10-05, *"F3 nu mi-a resetat
     /// fereastra"*).
     private static var beforeFill: [(key: String, frame: CGRect)] = []
+    /// Serialises whole toggles, glide included (`lock` guards only `beforeFill`).
+    private static let toggleLock = NSLock()
 
     /// Behaves like a double-click on the title bar: a window that fills its
     /// screen's visible area (menu bar and Dock left alone — not macOS full
@@ -85,9 +87,21 @@ enum WindowScreenMove {
     /// The fill is our own AX resize, **not** macOS's Window ▸ Fill (fn⌃F), which
     /// is what F3 used to type: VS Code and other Electron apps never answer that
     /// shortcut (2026-10-05, *"F3 nu mi-a mers"* on a VS Code window).
-    static func toggleFill() {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
-              let window = focusedWindow(pid), let frame = AXWindows.frame(of: window) else { return }
+    ///
+    /// `window` is the one whose title bar was double-clicked (`TitleBarDoubleClick`);
+    /// nil — F3 and the menu row — means the focused window of the front app.
+    /// Either way the change **glides** (`AXWindows.glide`) instead of jumping,
+    /// like ⌘⌃A's shrinking terminal (2026-12-04, *"mărirea ferestrei și
+    /// micșorarea ei înapoi să se facă tot progresiv"*). One toggle at a time:
+    /// a second double-click arriving mid-glide waits and then reads the
+    /// window's finished frame, so it restores instead of filling twice.
+    static func toggleFill(window given: AXUIElement? = nil) {
+        toggleLock.lock(); defer { toggleLock.unlock() }
+        var pid: pid_t = 0
+        if let given { AXUIElementGetPid(given, &pid) }
+        else { pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0 }
+        guard pid != 0, let window = given ?? focusedWindow(pid),
+              let frame = AXWindows.frame(of: window) else { return }
         let screens = visibleScreens()
         guard let src = WindowScreenMovePolicy.screenIndex(containing: frame, in: screens) else { return }
         let screen = screens[src]
@@ -105,9 +119,9 @@ enum WindowScreenMove {
         if filled {
             // Nothing remembered (filled by hand, or before this app started):
             // a double-click would still shrink it, so shrink it.
-            AXWindows.setFrame(window, saved ?? WindowScreenMovePolicy.centred(in: screen))
+            AXWindows.glide(window, from: frame, to: saved ?? WindowScreenMovePolicy.centred(in: screen))
         } else {
-            AXWindows.setFrame(window, screen)
+            AXWindows.glide(window, from: frame, to: screen)
         }
     }
 
@@ -225,6 +239,26 @@ enum WindowScreenMovePolicy {
         let t: CGFloat = 40
         return abs(w.minX - s.minX) <= t && abs(w.minY - s.minY) <= t
             && abs(w.maxX - s.maxX) <= t && abs(w.maxY - s.maxY) <= t
+    }
+
+    /// One frame of a glide: `progress` 0…1 of the way from `a` to `b`, eased
+    /// out (cubic) — fast off the mark, settling gently, the curve ⌘⌃A uses
+    /// (`TerminalTileLayout.frame(from:to:progress:)`).
+    static func glideFrame(from a: CGRect, to b: CGRect, progress: Double) -> CGRect {
+        let t = min(max(progress, 0), 1)
+        let e = CGFloat(1 - pow(1 - t, 3))
+        func mix(_ p: CGFloat, _ q: CGFloat) -> CGFloat { (p + (q - p) * e).rounded() }
+        return CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                      width: mix(a.width, b.width), height: mix(a.height, b.height))
+    }
+
+    /// Is `point` in the strip a title bar can occupy — the top 40 pt of the
+    /// window? Generous on purpose: Terminal's bar is 28 pt, a unified
+    /// toolbar (Finder, Chrome's tab strip) runs deeper. It is only the cheap
+    /// first filter; the AX hit test decides (`TitleBarDoubleClick`).
+    static func inTitleStrip(_ point: CGPoint, of window: CGRect) -> Bool {
+        window.minX <= point.x && point.x < window.maxX
+            && window.minY <= point.y && point.y < window.minY + 40
     }
 
     /// Two thirds of the screen, centred: where an un-fill goes when nothing

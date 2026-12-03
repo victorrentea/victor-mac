@@ -114,6 +114,17 @@ enum AXWindows {
         // along its own screen (2026-10-16). Measured: same three writes, flag on
         // → back at (-1920, 25); flag off → stays at the target. Rectangle does
         // the same dance.
+        withEnhancedUIOff(window) {
+            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, originValue)
+            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+        }
+    }
+
+    /// `AXEnhancedUserInterface` off for the duration of `work`, then back as it
+    /// was — see `setFrame` for why. Nested calls are harmless: the inner one
+    /// finds the flag already off and leaves it alone.
+    private static func withEnhancedUIOff(_ window: AXUIElement, _ work: () -> Void) {
         var pid: pid_t = 0
         AXUIElementGetPid(window, &pid)
         let app = AXUIElementCreateApplication(pid)
@@ -123,9 +134,41 @@ enum AXWindows {
             && (enhanced as? Bool) == true
         if wasEnhanced { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanFalse) }
         defer { if wasEnhanced { AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) } }
-        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
-        AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, originValue)
-        AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
+        work()
+    }
+
+    /// Glide `window` from `from` to `to` in ~0.3 s instead of jumping — the same
+    /// motion ⌘⌃A gives a big terminal shrinking into its quadrant
+    /// (`TerminalTiler.animateFrame`), here for F3 and the title-bar double-click.
+    /// Paced by the clock, not a step count: every resize makes the app relayout,
+    /// so one step costs anything from 2 to 20 ms. One write order per step, not
+    /// `setFrame`'s three: a growing window moves first (at its old, smaller size
+    /// the new origin never pushes it off the screen), a shrinking one resizes
+    /// first (at its old, bigger size the new origin would). The last step is
+    /// `setFrame` itself, so the end state is exactly the instant one.
+    /// Blocks the calling thread for the duration — never call it on the tap.
+    static func glide(_ window: AXUIElement, from: CGRect, to: CGRect,
+                      duration: TimeInterval = 0.3) {
+        let growing = to.width * to.height >= from.width * from.height
+        withEnhancedUIOff(window) {
+            let start = Date()
+            while true {
+                let t = Date().timeIntervalSince(start) / duration
+                if t >= 1 { break }
+                var f = WindowScreenMovePolicy.glideFrame(from: from, to: to, progress: t)
+                guard let size = AXValueCreate(.cgSize, &f.size),
+                      let origin = AXValueCreate(.cgPoint, &f.origin) else { break }
+                if growing {
+                    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, origin)
+                    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size)
+                } else {
+                    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, size)
+                    AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, origin)
+                }
+                Thread.sleep(forTimeInterval: 1.0 / 60)
+            }
+            setFrame(window, to)
+        }
     }
 
     static func value<T>(of el: AXUIElement, _ attr: String,

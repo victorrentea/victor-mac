@@ -83,4 +83,33 @@ final class WindowScreenMovePolicyTests: XCTestCase {
         XCTAssertFalse(WindowScreenMovePolicy.fills(c, retina))
         XCTAssertEqual(c.midX, retina.midX, accuracy: 1)
     }
+
+    // MARK: - Glide (F3 / title-bar double-click)
+
+    func testGlideStartsAndEndsExactly() {
+        let a = CGRect(x: 756, y: 491, width: 756, height: 491), b = retina
+        XCTAssertEqual(WindowScreenMovePolicy.glideFrame(from: a, to: b, progress: 0), a)
+        XCTAssertEqual(WindowScreenMovePolicy.glideFrame(from: a, to: b, progress: 1), b)
+        XCTAssertEqual(WindowScreenMovePolicy.glideFrame(from: a, to: b, progress: 7), b)
+    }
+
+    /// Eased out: past the halfway mark of the distance before half the time is up.
+    func testGlideIsEasedOutAndMonotonic() {
+        let a = CGRect(x: 0, y: 25, width: 500, height: 400), b = retina
+        let mid = WindowScreenMovePolicy.glideFrame(from: a, to: b, progress: 0.5)
+        XCTAssertGreaterThan(mid.width, (a.width + b.width) / 2)
+        var last = a.width
+        for i in 1...20 {
+            let w = WindowScreenMovePolicy.glideFrame(from: a, to: b, progress: Double(i) / 20).width
+            XCTAssertGreaterThanOrEqual(w, last); last = w
+        }
+    }
+
+    func testTitleStripIsTheTop40Points() {
+        let w = CGRect(x: 100, y: 200, width: 600, height: 400)
+        XCTAssertTrue(WindowScreenMovePolicy.inTitleStrip(CGPoint(x: 300, y: 212), of: w))
+        XCTAssertTrue(WindowScreenMovePolicy.inTitleStrip(CGPoint(x: 100, y: 200), of: w))
+        XCTAssertFalse(WindowScreenMovePolicy.inTitleStrip(CGPoint(x: 300, y: 240), of: w))
+        XCTAssertFalse(WindowScreenMovePolicy.inTitleStrip(CGPoint(x: 99, y: 212), of: w))
+    }
 }
