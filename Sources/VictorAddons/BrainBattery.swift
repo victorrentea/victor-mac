@@ -574,6 +574,13 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         return CGPoint(x: r.midX, y: r.midY)
     }
 
+    /// The slot's own window (global coordinates) while it is on the bar — the
+    /// ☕ stand-in (`UntilBreakMenuBarStandIn`) copies its x when the bar is gone.
+    var slotWindowFrame: NSRect? {
+        guard let item = statusItem, item.isVisible else { return nil }
+        return item.button?.window?.frame
+    }
+
     private func syncItem() {
         let visible = enabled || countdown != nil || breakActive
         if visible, statusItem == nil {

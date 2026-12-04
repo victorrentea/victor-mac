@@ -68,6 +68,7 @@ case testTerminalFont
         case testBreakStart(Int)
         case testBreakUntilCancel  // ☕ the menu's "Cancel the countdown", headless
         case testBreakUntilTip     // ☕ the big hover card under the menu-bar countdown, 4 s
+        case testBreakUntilStandIn([String: String])   // ☕ the countdown's stand-in where the menu bar is gone
         case testBreakUntil        // the ☕-click variant: half-size "UNTIL BREAK"
         /// Close the Break countdown overlay (test hook).
         case testBreakClose
@@ -349,6 +350,8 @@ case testTerminalFont
     var onTestBreakUntil: (() -> Void)?
     var onTestBreakUntilTip: (() -> Bool)?
     var onTestBreakUntilCancel: (() -> Void)?
+    /// `/test/break/until/standin` — `UntilBreakMenuBarStandIn.snapshot`.
+    var onTestBreakUntilStandIn: (([String: String]) -> String)?
     var onTestBreakClose: (() -> Void)?
     var onTestBreakPicker: ((String?) -> Void)?
     var onTestBreakCountry: ((String?) -> Void)?
@@ -732,6 +735,9 @@ case testTerminalFont
                 self.onTestBreakUntilCancel?()
             case .testBreakUntilTip:
                 body = (self.onTestBreakUntilTip?() ?? false) ? "ok" : "no countdown running"
+            case .testBreakUntilStandIn(let query):
+                contentType = "application/json"
+                body = self.onTestBreakUntilStandIn?(query) ?? "{\"error\":\"unavailable\"}"
             case .testBreakClose:
                 self.onTestBreakClose?()
             case .testBreakPause:
@@ -1495,6 +1501,10 @@ case testTerminalFont
                 let suffix = String(pathOnly.dropFirst("/test/break/".count))
                 if suffix == "until" { return .testBreakUntil }
                 if suffix == "until/tip" { return .testBreakUntilTip }
+                if suffix == "until/standin" {
+                    return .testBreakUntilStandIn(Dictionary(queryItems.compactMap { i in i.value.map { (i.name, $0) } },
+                                                             uniquingKeysWith: { _, b in b }))
+                }
                 if suffix == "until/cancel" { return .testBreakUntilCancel }
                 if let minutes = Int(suffix) {
                     return .testBreakStart(minutes)
