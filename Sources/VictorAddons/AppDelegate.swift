@@ -1870,7 +1870,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // ☕ During a break: a cup in the 🧠 slot, and the time left on every
         // screen PowerPoint fills (Presenter View hides the menu bar).
         let breakTimeMirror = BreakTimeMirror(breakState: { [weak self] in self?.breakTimer.runningBreak })
-        breakTimeMirror.onBreakActive = { [weak brainBattery] on in brainBattery?.setBreakActive(on) }
+        breakTimeMirror.onBreakTick = { [weak brainBattery] b in brainBattery?.setBreak(b) }
         breakTimeMirror.start()
         self.breakTimeMirror = breakTimeMirror
 

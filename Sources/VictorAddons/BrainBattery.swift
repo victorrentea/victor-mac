@@ -316,11 +316,14 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// at zero. Shown even with the battery ticked off.
     private var countdownTitle: NSAttributedString?
     private var countdownMenu: NSMenu?
-    /// ☕ A break is on: the slot shows a coffee instead of the battery that is
-    /// about to refill (2026-11-24, Victor: *"în timpul pauzei, în locul bateriei
-    /// depleted, o să apară o cafea"*). Just the cup, no time: `☕ 9:42` is the
-    /// countdown TO the break, and the two must not be confused.
-    private var breakActive = false
+    /// ☕ A break is on: the slot shows a coffee and the break's time left instead
+    /// of the battery that is about to refill (2026-11-24, Victor: *"în timpul
+    /// pauzei, în locul bateriei depleted, o să apară o cafea"*; the time beside
+    /// it since 2026-12-04: *"vreau să-mi arăți și aici countdown"*). In **red**,
+    /// the watch's colour, so it never reads as `☕ 9:42` in white — the countdown
+    /// TO the break. Shown even with the battery ticked off, like that countdown.
+    private var breakTitle: String?
+    private var breakActive: Bool { breakTitle != nil }
     /// ☕ The big hover card while the countdown owns the slot; 🧠 the 1.5× tooltip otherwise.
     private lazy var hoverTip = UntilBreakHoverTip(button: { [weak self] in self?.statusItem?.button })
 
@@ -363,11 +366,13 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         if modeChanged { syncItem() } else { draw() }
     }
 
-    /// From `BreakTimeMirror`'s tick: a real break started or ended.
-    func setBreakActive(_ active: Bool) {
-        guard active != breakActive else { return }
-        breakActive = active
-        refresh()
+    /// From `BreakTimeMirror`'s once-a-second tick: the real break's time left, nil when none.
+    func setBreak(_ b: (remaining: Int, paused: Bool)?) {
+        let title = b.map { BreakTimeMirrorPolicy.title(remaining: $0.remaining, paused: $0.paused) }
+        guard title != breakTitle else { return }
+        let modeChanged = (title == nil) != (breakTitle == nil)
+        breakTitle = title
+        if modeChanged { syncItem() } else { draw() }
     }
 
     /// `GET /test/break/until/tip`: the hover card for 4 s with nobody's hand on
@@ -391,7 +396,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     private func syncItem() {
-        let visible = enabled || countdownTitle != nil
+        let visible = enabled || countdownTitle != nil || breakActive
         if visible, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.menu = menu
@@ -440,7 +445,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         for (row, line) in zip(statusRows, summary) { row.title = line }
         let batteryShown = enabled && !breakActive
             && BrainEnergy.isShown(state, reference: reference, hiddenAt: BrainBatterySettings.hiddenAt)
-        statusItem?.isVisible = countdownTitle != nil || (enabled && breakActive) || batteryShown
+        statusItem?.isVisible = countdownTitle != nil || breakActive || batteryShown
         setPingField(BrainEnergy.tabletField(state, shown: batteryShown))
         draw()
     }
@@ -458,9 +463,12 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
             return
         }
         item.menu = menu
-        if breakActive {
+        if let breakTitle {
             item.button?.image = nil
-            item.button?.title = "☕"
+            item.button?.attributedTitle = NSAttributedString(string: breakTitle, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
+                .foregroundColor: NSColor.systemRed,
+            ])
             item.button?.toolTip = nil
             hoverTip.update(lines: ["Break — the battery refills when it ends"])
             return

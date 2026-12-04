@@ -43,9 +43,9 @@ final class BreakTimeMirror {
     private let breakState: () -> (remaining: Int, paused: Bool, screen: NSScreen?)?
     private var pills: [CGDirectDisplayID: NSPanel] = [:]
     private var timer: Timer?
-    /// Each second, whether a real break is up — the 🧠 slot shows ☕ meanwhile.
-    var onBreakActive: ((Bool) -> Void)?
-    private var lastActive: Bool?
+    /// Each second, the real break's time left (nil: no break) — the 🧠 slot
+    /// shows `☕ 04:15` meanwhile.
+    var onBreakTick: (((remaining: Int, paused: Bool)?) -> Void)?
 
     init(breakState: @escaping () -> (remaining: Int, paused: Bool, screen: NSScreen?)?) {
         self.breakState = breakState
@@ -60,11 +60,7 @@ final class BreakTimeMirror {
 
     private func tick() {
         let state = breakState()
-        let active = state != nil
-        if active != lastActive {
-            lastActive = active
-            onBreakActive?(active)
-        }
+        onBreakTick?(state.map { (remaining: $0.remaining, paused: $0.paused) })
         guard let state else { return removeAll() }
 
         let watchDisplay = state.screen.flatMap(Self.displayID)
