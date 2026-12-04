@@ -95,4 +95,32 @@ final class CaretBubblePolicyTests: XCTestCase {
         XCTAssertEqual(p.frame.maxX, visible.maxX - 6)
         XCTAssertEqual(p.tailX, 278)
     }
+
+    // MARK: - Chrome, through the extension
+
+    func testSameShapeAcceptsTheSameBoxAtAnotherZoom() {
+        XCTAssertTrue(CaretBubblePolicy.sameShape(ax: CGSize(width: 539, height: 120),
+                                                  css: CGSize(width: 449, height: 100)))
+    }
+
+    func testSameShapeRejectsAnotherElement() {
+        XCTAssertFalse(CaretBubblePolicy.sameShape(ax: CGSize(width: 1920, height: 963),
+                                                   css: CGSize(width: 500, height: 36)))
+    }
+
+    func testCssColorReadsRgbAndRgba() {
+        let c = CaretBubblePolicy.cssColor("rgb(255, 0, 51)")?.usingColorSpace(.sRGB)
+        XCTAssertEqual(c?.redComponent ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(c?.blueComponent ?? 0, 0.2, accuracy: 0.001)
+        XCTAssertEqual(CaretBubblePolicy.cssColor("rgba(0, 0, 0, 0.5)")?.alphaComponent ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertNil(CaretBubblePolicy.cssColor("transparent"))
+    }
+
+    func testCssFontSkipsMissingFamiliesAndMapsGenerics() {
+        let font = CaretBubblePolicy.cssFont(family: "\"No Such Font\", system-ui, sans-serif", weight: 400, size: 16)
+        XCTAssertEqual(font?.pointSize, 16)
+        XCTAssertEqual(font?.fontName, NSFont.systemFont(ofSize: 16).fontName)
+        XCTAssertEqual(CaretBubblePolicy.cssFont(family: "Menlo", weight: 400, size: 12)?.familyName, "Menlo")
+        XCTAssertNil(CaretBubblePolicy.cssFont(family: "No Such Font", weight: 400, size: 12))
+    }
 }

@@ -30,14 +30,19 @@ struct CaretContext: Equatable {
     /// monospaced grid, so the bubble uses the system mono font sized from the
     /// cell. 1.28 cell-height-per-point is the ratio measured on Victor's
     /// profile — 23 pt cell at 18 pt (`TerminalFontSize`).
+    ///
+    /// VS Code too (2026-12-04): its editor gives no font either, and its caret
+    /// is `editor.lineHeight` (1.775 in Victor's settings) em tall, not 1.2 —
+    /// the 1.2 guess made a 30 pt bubble over 20 pt text.
     var monospaced = false
+    var lineHeightRatio: CGFloat = 1.28
 
     /// The font the bubble writes the clip in: the one at the caret when AX
     /// named it, otherwise the system font at the size the caret's height
     /// implies (a caret is about one line tall, a line about 1.2 em).
     func font() -> NSFont {
         if fontName == nil, monospaced {
-            let size = CaretBubblePolicy.fontSize(reported: rect.height / 1.28, caretHeight: rect.height)
+            let size = CaretBubblePolicy.fontSize(reported: rect.height / lineHeightRatio, caretHeight: rect.height)
             return .monospacedSystemFont(ofSize: size, weight: .regular)
         }
         let size = CaretBubblePolicy.fontSize(reported: fontSize, caretHeight: rect.height)
@@ -48,14 +53,26 @@ struct CaretContext: Equatable {
 
 enum CaretLocator {
 
-    /// Apps whose text is a character grid — see `CaretContext.monospaced`.
-    static let terminalBundleIDs: Set<String> = ["com.apple.Terminal", "com.googlecode.iterm2"]
+    /// Apps whose text is a character grid, with their caret-height-per-point
+    /// ratio — see `CaretContext.monospaced`.
+    static let monospacedLineRatios: [String: CGFloat] = [
+        "com.apple.Terminal": 1.28, "com.googlecode.iterm2": 1.28,
+        "com.microsoft.VSCode": 1.775,
+    ]
+
+    /// Chromium browsers whose web fields only the extension can measure.
+    static let chromeBundleIDs: Set<String> = ["com.google.Chrome", "com.google.Chrome.canary"]
 
     static func current() -> CaretContext? {
         guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
         guard let element = focusedElement(pid: app.processIdentifier) else { return nil }
         AXUIElementSetMessagingTimeout(element, 0.15)
+        if let caret = axCaret(app: app, element: element) { return caret }
+        if chromeBundleIDs.contains(app.bundleIdentifier ?? "") { return chromeCaret(element: element) }
+        return nil
+    }
 
+    private static func axCaret(app: NSRunningApplication, element: AXUIElement) -> CaretContext? {
         var rangeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
               let rangeValue = rangeRef, CFGetTypeID(rangeValue) == AXValueGetTypeID() else { return nil }
@@ -71,10 +88,54 @@ enum CaretLocator {
         // the very start of a field there is none, so the one after it.
         let styleAt = selection.location > 0 ? selection.location - 1 : selection.location
         let style = attributes(in: element, at: styleAt)
+        let ratio = monospacedLineRatios[app.bundleIdentifier ?? ""]
         return CaretContext(rect: rect,
                             fontName: style.fontName, fontSize: style.fontSize,
                             foreground: style.foreground, background: style.background,
-                            monospaced: terminalBundleIDs.contains(app.bundleIdentifier ?? ""))
+                            monospaced: ratio != nil, lineHeightRatio: ratio ?? 1.28)
+    }
+
+    /// **Chrome, through the extension (2026-12-04).** Chrome's web fields give
+    /// AX 0×0 rectangles for every character unless its accessibility runs in
+    /// full mode, whose only switch (`AXEnhancedUserInterface`) breaks window
+    /// animation and tiling, and it refuses `AXManualAccessibility`. What AX
+    /// *does* give right is the focused element's frame; the extension gives
+    /// the caret relative to that same element, in CSS px — so the frame's
+    /// width over the element's CSS width is the scale, page zoom included.
+    private static func chromeCaret(element: AXUIElement) -> CaretContext? {
+        guard let frame = frame(of: element), frame.width > 0, frame.height > 0,
+              let reply = ChromeBridge.shared?.caret(timeout: 0.3),
+              let caret = reply["caret"] as? [String: Any], let box = reply["box"] as? [String: Any],
+              let cx = (caret["x"] as? NSNumber)?.doubleValue, let cy = (caret["y"] as? NSNumber)?.doubleValue,
+              let ch = (caret["h"] as? NSNumber)?.doubleValue,
+              let bw = (box["w"] as? NSNumber)?.doubleValue, let bh = (box["h"] as? NSNumber)?.doubleValue,
+              bw > 0, bh > 0 else { return nil }
+        // The page's focused element and AX's must be the same box: same shape.
+        guard CaretBubblePolicy.sameShape(ax: frame.size, css: CGSize(width: bw, height: bh)) else { return nil }
+        let scale = frame.width / bw
+        let axRect = CGRect(x: frame.minX + cx * scale, y: frame.minY + cy * scale, width: 0, height: ch * scale)
+        guard let rect = CaretBubblePolicy.cocoaRect(fromAX: axRect,
+                                                     primaryHeight: NSScreen.screens.first?.frame.height ?? 0,
+                                                     screens: NSScreen.physical.map(\.frame)) else { return nil }
+        let font = reply["font"] as? [String: Any]
+        let size: CGFloat? = ((font?["size"] as? NSNumber)?.doubleValue).map { CGFloat($0) * scale }
+        let fontName = CaretBubblePolicy.cssFont(family: font?["family"] as? String ?? "",
+                                                 weight: (font?["weight"] as? NSNumber)?.intValue ?? 400,
+                                                 size: size ?? 14)?.fontName
+        return CaretContext(rect: rect, fontName: fontName, fontSize: size,
+                            foreground: CaretBubblePolicy.cssColor(reply["color"] as? String),
+                            background: CaretBubblePolicy.cssColor(reply["background"] as? String))
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let posRef, let sizeRef else { return nil }
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(posRef as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
     // MARK: - AX plumbing
@@ -231,6 +292,45 @@ enum CaretBubblePolicy {
 
     static func contrast(_ a: CGFloat, _ b: CGFloat) -> CGFloat {
         (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// The AX frame and the page's box describe the same element when their
+    /// aspect ratios agree (sizes differ by the zoom, never the shape).
+    static func sameShape(ax: CGSize, css: CGSize) -> Bool {
+        guard ax.width > 0, ax.height > 0, css.width > 0, css.height > 0 else { return false }
+        let a = ax.width / ax.height, b = css.width / css.height
+        return abs(a - b) / max(a, b) < 0.08
+    }
+
+    /// The first family of a CSS `font-family` list that this Mac has, at that
+    /// weight; generic names map to the system fonts, unknown ones to nil.
+    static func cssFont(family: String, weight: Int, size: CGFloat) -> NSFont? {
+        let nsWeight: NSFont.Weight = weight >= 700 ? .bold : weight >= 600 ? .semibold : weight >= 500 ? .medium
+            : weight <= 300 ? .light : .regular
+        for raw in family.split(separator: ",") {
+            let name = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            switch name.lowercased() {
+            case "system-ui", "-apple-system", "blinkmacsystemfont", "sans-serif", "ui-sans-serif":
+                return .systemFont(ofSize: size, weight: nsWeight)
+            case "monospace", "ui-monospace":
+                return .monospacedSystemFont(ofSize: size, weight: nsWeight)
+            default:
+                guard let base = NSFont(name: name, size: size)
+                        ?? NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) else { continue }
+                return weight >= 600 ? NSFontManager.shared.convert(base, toHaveTrait: .boldFontMask) : base
+            }
+        }
+        return nil
+    }
+
+    /// `rgb(r, g, b)` / `rgba(r, g, b, a)` as the page's computed style writes it.
+    static func cssColor(_ css: String?) -> NSColor? {
+        guard let css, let open = css.firstIndex(of: "("), let close = css.lastIndex(of: ")") else { return nil }
+        let parts = css[css.index(after: open)..<close].split(separator: ",")
+            .compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        guard parts.count >= 3 else { return nil }
+        return NSColor(srgbRed: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255,
+                       alpha: parts.count > 3 ? parts[3] : 1)
     }
 
     struct Placement: Equatable {

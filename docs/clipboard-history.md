@@ -89,9 +89,28 @@ three index reads miss. Their text markers work: the collapsed
 `AXSelectedTextMarkerRange` measured with `AXBoundsForTextMarkerRange` is the
 real caret (VS Code: 0 × 36 at the cursor, even with
 `editor.accessibilitySupport: off`, which only empties the text, not the
-caret). Chrome's **omnibox** is the exception: a native field that offers no
-markers, and while its dropdown is open the focused element is a suggestion
-row — still the bezel there.
+caret).
+
+**Chrome's web fields need the extension (same night).** In a Chrome web
+form (the CFP textarea that started this) even the markers give 0×0:
+Chrome only measures text for AX in full accessibility mode, its only switch
+is `AXEnhancedUserInterface` (the one this file refuses, above), and it answers
+`AXManualAccessibility` with "unsupported". So when the AX read misses in
+Chrome, `CaretLocator.chromeCaret` asks the extension over `ChromeBridge`
+(`{"type":"caret"}`, feature `caret`, ≤ 0.3 s on the main thread):
+`victor-chrome/victor-addons/caret-probe.js` runs in every frame of the active
+tab, and the frame holding an editable focused element answers the caret
+**relative to that element's box, in CSS px** (mirror-div for
+`<input>`/`<textarea>`, the selection's rect for `contenteditable`), plus its
+CSS font and colours. The Mac puts it inside the element's AX frame — which
+Chrome does report right — scaled by AX width ÷ CSS width, so page zoom,
+iframes and the window's toolbars cancel out; a box whose aspect ratio differs
+from the AX frame by over 8% is another element and gives the bezel. Chrome's
+**omnibox** is still the bezel: a native field, no markers, no page.
+
+**VS Code's font is guessed from its line height**: the editor gives no AX
+font, and its caret is `editor.lineHeight` em tall (1.775 in Victor's
+settings), not 1.2 — so it is in `monospacedLineRatios` beside the terminals.
 
 **Found ⇒ a bubble, not the bezel:**
 

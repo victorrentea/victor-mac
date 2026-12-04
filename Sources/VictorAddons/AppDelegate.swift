@@ -2129,6 +2129,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         self.coreAudioManager = audioManager
         let bridge = ChromeBridge()
         self.chromeBridge = bridge
+        ChromeBridge.shared = bridge
         tabletServer?.onChromeAudible = { [weak bridge] in bridge?.anyTabAudible() }
         bridge.start()
         audioManager.onDictationActiveChanged = { [weak bridge] active in

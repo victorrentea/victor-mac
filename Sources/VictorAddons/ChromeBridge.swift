@@ -21,6 +21,8 @@ import Network
 /// that *was* torn down comes back knowing whether it owes a resume.
 final class ChromeBridge {
     static let port: UInt16 = 8766
+    /// The one the app runs, for `CaretLocator` (which is a static enum).
+    static weak var shared: ChromeBridge?
     private static let keepAliveInterval: TimeInterval = 20
 
     private var listener: NWListener?
@@ -38,6 +40,8 @@ final class ChromeBridge {
     /// client that never reported is absent — "unknown", not "silent".
     private var audibleTabs: [UUID: Int] = [:]
     private var keepAliveTimer: DispatchSourceTimer?
+    /// Pending `caret` requests by id. Queue only.
+    private var caretWaiters: [Int: CaretWaiter] = [:]
     private let queue = DispatchQueue(label: "ro.victorrentea.macos-addons.chrome-bridge", qos: .userInitiated)
     /// Current window state, mirrored to every client. Queue only.
     private var active = false
@@ -266,6 +270,14 @@ final class ChromeBridge {
                         guard self.connections[id] != nil else { return }
                         self.audibleTabs[id] = tabs
                     }
+                case "caret":
+                    let reqId = msg["id"] as? Int ?? -1
+                    let result = msg["result"] as? [String: Any]
+                    if let err = msg["error"] as? String { overlayInfo("🧩 caret probe: \(err)") }
+                    guard let waiter = self.caretWaiters[reqId] else { break }
+                    waiter.replies += 1
+                    if waiter.result == nil { waiter.result = result }
+                    if result != nil || waiter.replies >= waiter.expected { waiter.done.signal() }
                 case "log":
                     // A service worker's console is only readable by opening
                     // DevTools on it, by hand, in Chrome — which is exactly the
@@ -285,6 +297,40 @@ final class ChromeBridge {
             }
             self.drain(conn, id: id)
         }
+    }
+
+    /// **Where the caret is in Chrome's focused web field** — the ⌘⇧V bubble's
+    /// fallback when Accessibility gives Chrome's 0×0 rectangles
+    /// (`CaretLocator.chromeCaret`). The extension answers relative to the
+    /// focused element's box, in CSS px (`victor-chrome/victor-addons/caret-probe.js`).
+    ///
+    /// Blocks the caller up to `timeout` (it runs on the main thread, on a ⌘⇧V
+    /// press); `nil` when no extension speaks `caret`, none replied in time, or
+    /// none had a field. Never call it from `queue`.
+    func caret(timeout: TimeInterval) -> [String: Any]? {
+        let waiter = CaretWaiter()
+        var id = 0
+        queue.sync {
+            waiter.expected = self.features.values.count { $0.contains("caret") }
+            guard waiter.expected > 0 else { return }
+            self.seq += 1
+            id = self.seq
+            self.caretWaiters[id] = waiter
+            self.broadcast("{\"type\":\"caret\",\"id\":\(id)}")
+        }
+        guard waiter.expected > 0 else { return nil }
+        _ = waiter.done.wait(timeout: .now() + timeout)
+        return queue.sync {
+            self.caretWaiters.removeValue(forKey: id)
+            return waiter.result
+        }
+    }
+
+    private final class CaretWaiter {
+        let done = DispatchSemaphore(value: 0)
+        var expected = 0
+        var replies = 0
+        var result: [String: Any]?
     }
 
     /// Is any Chrome tab making sound? `nil` when no connected extension has
