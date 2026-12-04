@@ -29,9 +29,14 @@ final class SessionNotesPromptLineTests: XCTestCase {
         notes = folder.appendingPathComponent("session - notes.txt")
         try "".write(to: notes, atomically: true, encoding: .utf8)
         ScreenshotManager.sessionFolder = folder
+        // Never the real VS Code windows on this Mac: by default no window has the file open.
+        SessionNotesAppender.editorAppend = { _, _ in false }
+        SessionNotesAppender.editorUnappend = { _, _ in false }
     }
 
     override func tearDownWithError() throws {
+        SessionNotesAppender.editorAppend = { VSCodeNotesBridge.append(line: $0, to: $1) }
+        SessionNotesAppender.editorUnappend = { VSCodeNotesBridge.unappend(line: $0, from: $1) }
         ScreenshotManager.sessionFolder = savedSessionFolder
         try? FileManager.default.removeItem(at: folder)
     }
@@ -107,5 +112,37 @@ final class SessionNotesPromptLineTests: XCTestCase {
         ScreenshotManager.sessionFolder = nil
         XCTAssertFalse(SessionNotesAppender.sendByHand("x"))
         XCTAssertEqual(try String(contentsOf: notes, encoding: .utf8), "")
+    }
+
+    /// With the notes open in VS Code the line goes to the editor, never to the disk: a disk
+    /// append under unsaved words is what made ⌘S hit "file is newer" and lose the line.
+    func testOpenInVSCodeGoesThroughTheEditorNotTheDisk() throws {
+        var sent: [String] = []
+        SessionNotesAppender.editorAppend = { line, file in
+            XCTAssertEqual(file.lastPathComponent, self.notes.lastPathComponent)
+            sent.append(line)
+            return true
+        }
+        let (_, via) = try SessionNotesAppender.writeNotes("ship it", marker: .agentPrompt)
+        XCTAssertEqual(sent, ["- 🤖 ship it"])
+        XCTAssertEqual(try String(contentsOf: notes, encoding: .utf8), "")
+        guard case .editor(let line) = via else { return XCTFail("expected the editor route") }
+        XCTAssertEqual(line, "- 🤖 ship it")
+    }
+
+    /// The undo of an editor append goes back to the editor.
+    func testEditorAppendIsUndoneInTheEditor() {
+        var undone: [String] = []
+        SessionNotesAppender.editorUnappend = { line, _ in undone.append(line); return true }
+        XCTAssertTrue(SessionNotesAppender.performUndo(file: notes, via: .editor(line: "- 📋 x")))
+        XCTAssertEqual(undone, ["- 📋 x"])
+    }
+
+    /// The window closed between the append and the undo: the line comes out of the file,
+    /// only the last whole-line copy, and nothing else.
+    func testEditorUndoFallsBackToTheDiskWhenTheWindowIsGone() throws {
+        try "- 📋 x\nnote - 📋 x\n- 📋 x\nmine\n".write(to: notes, atomically: true, encoding: .utf8)
+        XCTAssertTrue(SessionNotesAppender.performUndo(file: notes, via: .editor(line: "- 📋 x")))
+        XCTAssertEqual(try String(contentsOf: notes, encoding: .utf8), "- 📋 x\nnote - 📋 x\nmine\n")
     }
 }

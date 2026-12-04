@@ -260,6 +260,15 @@ enum SessionNotesAppender {
 
     enum NotesError: Error { case noSession, noNotesFile }
 
+    /// Which way a line went, so its undo goes the same way.
+    enum NotesWrite {
+        /// Through a VS Code window that had the file open (`VSCodeNotesBridge`): undone in that
+        /// document too, by the line itself, since the editor's text is what is true there.
+        case editor(line: String)
+        /// Appended on disk; the file's length before the write, for a truncating undo.
+        case disk(offset: UInt64)
+    }
+
     /// Send a prompt to the notes without any pill — the 🤖 history panel's
     /// Send button, where the click *is* the confirmation and the row itself
     /// (greyed, button retired) is the feedback. Failures still flash in the
@@ -299,7 +308,12 @@ enum SessionNotesAppender {
     }
 
     /// Write a "- <marker> text" line to the active notes file, returning the file URL
-    /// and the byte offset *before* the write (for undo). Throws on any failure.
+    /// and how it was written (for undo). Throws on any failure.
+    ///
+    /// **Through VS Code first** (2026-12-04): when a window has the notes open, the line goes
+    /// into that document and is saved there (`VSCodeNotesBridge`). Appending on disk under an
+    /// editor holding unsaved words made Victor's next ⌘S hit the "file is newer" conflict, and
+    /// Overwrite threw the appended line away. The disk append stays for when no window has it.
     /// Banner-free: callers decide the visual feedback (rising-fade, undo offer,
     /// or an error flash) so the same write powers every entry point.
     ///
@@ -311,13 +325,22 @@ enum SessionNotesAppender {
     /// internal rather than private — `SessionNotesPromptLineTests` pins the
     /// shape against that regex, on this side of the wire too.
     @discardableResult
-    static func writeNotes(_ text: String, marker: Marker) throws -> (file: URL, offset: UInt64) {
+    static func writeNotes(_ text: String, marker: Marker) throws -> (file: URL, via: NotesWrite) {
         guard let folder = ScreenshotManager.sessionFolder else { throw NotesError.noSession }
         guard let notes = findNotesFile(in: folder) else { throw NotesError.noNotesFile }
+        let line = "- " + marker.rawValue + " " + text
+        if editorAppend(line, notes) {
+            overlayInfo("Appended \(text.count) chars to \(notes.path) (through VS Code)")
+            return (notes, .editor(line: line))
+        }
         let offset = try appendLine(marker.rawValue + " " + text, to: notes)
         overlayInfo("Appended \(text.count) chars to \(notes.path)")
-        return (notes, offset)
+        return (notes, .disk(offset: offset))
     }
+
+    /// The editor route, swappable in tests (which must never reach the real VS Code windows).
+    static var editorAppend: (String, URL) -> Bool = { VSCodeNotesBridge.append(line: $0, to: $1) }
+    static var editorUnappend: (String, URL) -> Bool = { VSCodeNotesBridge.unappend(line: $0, from: $1) }
 
     /// Map a `writeNotes` failure to the right bottom-left flash.
     private static func reportWriteFailure(_ error: Error) {
@@ -336,14 +359,14 @@ enum SessionNotesAppender {
     /// expires → rising fade).
     private static func pasteAndOfferUndo(text: String, marker: Marker) {
         do {
-            let (notes, offset) = try writeNotes(text, marker: marker)
+            let (notes, via) = try writeNotes(text, marker: marker)
             // The marker instead of the word "Pasted:" — the same one the line
             // gets in the notes, so the pill and the note read as one thing (and
             // the mark is recognised faster than the word it replaces). 🤖 vs 📋
             // is also the only thing on the pill that says whether this went to
             // the Prompts tab or stayed a hand-sent note.
             showUndoable(marker.rawValue + " " + singleLine(text),
-                         undo: { performUndo(file: notes, toOffset: offset) })
+                         undo: { performUndo(file: notes, via: via) })
         } catch {
             reportWriteFailure(error)
         }
@@ -356,8 +379,19 @@ enum SessionNotesAppender {
     /// to remove, so we leave it untouched. Returns whether the undo succeeded:
     /// on success the caller sinks the banner off-screen (that *is* the "undone"
     /// feedback); on failure it has already flashed the reason.
+    ///
+    /// A line that went through VS Code is undone there (the editor's copy is the truth while
+    /// the file is open); if that window is gone by now, the line is taken out of the disk file.
     @discardableResult
-    private static func performUndo(file: URL, toOffset offset: UInt64) -> Bool {
+    static func performUndo(file: URL, via: NotesWrite) -> Bool {
+        guard case .disk(let offset) = via else {
+            guard case .editor(let line) = via else { return false }
+            if editorUnappend(line, file) {
+                overlayInfo("Undid append in VS Code: \(file.lastPathComponent)")
+                return true
+            }
+            return removeLastLine(line, from: file)
+        }
         do {
             let handle = try FileHandle(forWritingTo: file)
             defer { try? handle.close() }
@@ -374,6 +408,36 @@ enum SessionNotesAppender {
             overlayError("Undo append failed: \(error)")
             return false
         }
+    }
+
+    /// Take the last whole-line copy of `line` out of `file` — the undo of an editor append
+    /// whose window has since closed.
+    private static func removeLastLine(_ line: String, from file: URL) -> Bool {
+        guard var text = try? String(contentsOf: file, encoding: .utf8) else {
+            showResult("⚠️ Undo failed")
+            return false
+        }
+        var searchEnd = text.endIndex
+        while let r = text.range(of: line, options: .backwards, range: text.startIndex..<searchEnd) {
+            let startsLine = r.lowerBound == text.startIndex || text[text.index(before: r.lowerBound)] == "\n"
+            let endsLine = r.upperBound == text.endIndex || text[r.upperBound] == "\n"
+            if startsLine && endsLine {
+                let end = r.upperBound == text.endIndex ? r.upperBound : text.index(after: r.upperBound)
+                text.removeSubrange(r.lowerBound..<end)
+                do {
+                    try text.write(to: file, atomically: false, encoding: .utf8)
+                    overlayInfo("Undid append on disk: \(file.lastPathComponent)")
+                    return true
+                } catch {
+                    showResult("⚠️ Undo failed")
+                    overlayError("Undo append failed: \(error)")
+                    return false
+                }
+            }
+            searchEnd = r.lowerBound
+        }
+        showResult("(nothing to undo)")
+        return false
     }
 
     /// Show an append confirmation that stays up for `hoverActionDuration` and

@@ -147,3 +147,28 @@ Every interactive bottom-left pill (`BottomLeftBanner`) now carries **one or two
 all** (bottom) also appends it to the session notes as `- 📋 <text>` (`SessionNotesAppender.sendByHand`,
 the notes every participant gets) and rises away. A failed notes write leaves it copied, marked ✅,
 for a retry. No countdown, never auto-dismissed.
+
+## 📝 A notes line goes through VS Code when the notes are open there (2026-12-04)
+
+Every `- 🤖` / `- 📋` line (`SessionNotesAppender.writeNotes`) used to be appended straight to the
+notes file on disk. With the notes open in VS Code and a few words typed but unsaved, Victor's next
+⌘S met a file newer than the editor's copy — the "file is newer" conflict — and **Overwrite dropped
+the line the app had just written**. It happened several times during one workshop day (AI@DB,
+2026-12-04); checking afterwards, all 66 appends of that day were still in the file, but only by luck.
+
+Now `writeNotes` asks VS Code first (`VSCodeNotesBridge`): every window's victor-vsc listener is in
+`~/.walkie-talkie/ide/vscode-<pid>.json`, and `POST /notes-append {path, line}` inserts the line at
+the end of the open document and **saves it** — one writer, no conflict, his unsaved words saved
+along, his caret left where it was (`victor-vsc/notes-append.js`). Two passes: first
+`onlyIfDirty` (the window whose save would have conflicted wins), then any window holding the file.
+A window that does not have the file open answers 404 (an older extension too, through the
+listener's fallthrough), and when none has it the disk append runs as before.
+
+Undo follows the route the line took (`NotesWrite`): `.disk(offset)` truncates as always;
+`.editor(line)` asks the window to remove the last whole-line copy (`/notes-unappend`), and if that
+window has closed since, the line is taken out of the file on disk. Timeout 1 s per window: the
+call can come from the main thread (the prompt pill's hover), and loopback answers in ~50 ms.
+
+Tests: `SessionNotesPromptLineTests` swaps `editorAppend` / `editorUnappend` so a unit test never
+reaches the real windows; victor-vsc has `test/notes-append.test.js` (pure) and
+`test/notes-append.lab.mjs` (an isolated VS Code: unsaved words + append → one save, caret kept, undo).
