@@ -769,17 +769,26 @@ private let VK_I: CGKeyCode = 0x22
         // the press in the stream *after* this tap and ahead of the release we
         // return, so it never comes back through here.
         if type == .rightMouseDown {
-            let verdict = rightScrollZoom.down(enabled: zoomEngine == .share)
+            let verdict = rightScrollZoom.down(enabled: zoomEngine == .share,
+                                               x: event.location.x, y: event.location.y)
             rightScrollZoomPress = verdict == .swallow ? event.copy() : nil
             if verdict == .swallow { return nil }
         } else if type == .rightMouseDragged, rightScrollZoom.held {
-            // No app saw a press: to it these are plain moves.
-            event.type = .mouseMoved
+            switch rightScrollZoom.drag(x: event.location.x, y: event.location.y) {
+            case .releasePress:
+                // A right-drag (Chrome mouse gestures): the press goes out where it
+                // happened, ahead of this drag, and from here on nothing is changed.
+                rightScrollZoomPress?.tapPostEvent(proxy)
+                rightScrollZoomPress = nil
+            default:
+                // No app saw a press: to it these are plain moves.
+                event.type = .mouseMoved
+            }
         } else if type == .rightMouseUp {
             let press = rightScrollZoomPress
             rightScrollZoomPress = nil
             switch rightScrollZoom.up() {
-            case .pass: break
+            case .pass, .releasePress, .asMove: break
             case .swallow: return nil
             case .replayClick:
                 if let press {

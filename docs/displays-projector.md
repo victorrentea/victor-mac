@@ -125,7 +125,11 @@ macOS magnifier the right button is untouched. Apps open the context menu on the
 the session tap withholds `rightMouseDown` and decides at the release: a scroll came meanwhile
 → press and release are both swallowed, no menu; no scroll → the press is sent then
 (`tapPostEvent`, so it enters after our tap and ahead of the release) and **the menu opens at
-button-up**. Cost: no app sees a right-**drag** in Share mode (its drags go out as plain moves).
+button-up**. A right-**drag** gets through since 2026-12-04 (it had killed the right-button mouse
+gestures of `victor-chrome`, whose logs showed `mouseup` 1 ms after `mousedown` and no move in
+between): once the pointer is more than 6 pt from the press with no scroll yet, the withheld press
+goes out at its own spot ahead of that drag and the rest passes untouched. So a zoom starts with
+the wheel before the hand travels; once it has scrolled, the hand may move freely.
 The left button was ruled out — its press cannot be withheld without delaying every selection
 and drag. Each scroll re-checks the hardware button (`hidSystemState`), so a release lost to a
 tap timeout cannot leave bare scrolls zooming — which also means **posted events cannot test
