@@ -27,6 +27,31 @@ final class ReminderDictationBox: NSObject, NSTextViewDelegate {
     private final class BoxPanel: NSPanel {
         override var canBecomeKey: Bool { true }
         override var canBecomeMain: Bool { true }
+
+        /// This app has no main menu, so no Edit menu: ⌘V, ⌘C, ⌘A, ⌘Z reach no
+        /// one and die with a beep. That broke pasting into the box by hand *and*
+        /// dictating into it — Wispr Flow and Walkie Talkie deliver their text as
+        /// a synthetic ⌘V. Route the standard editing keys to the first responder
+        /// ourselves, as the Edit menu would.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard mods.contains(.command), !mods.contains(.control), !mods.contains(.option),
+                  let key = event.charactersIgnoringModifiers?.lowercased() else {
+                return super.performKeyEquivalent(with: event)
+            }
+            let shift = mods.contains(.shift)
+            let action: Selector?
+            switch key {
+            case "v": action = #selector(NSText.paste(_:))
+            case "c": action = #selector(NSText.copy(_:))
+            case "x": action = #selector(NSText.cut(_:))
+            case "a": action = #selector(NSText.selectAll(_:))
+            case "z": action = shift ? Selector(("redo:")) : Selector(("undo:"))
+            default: action = nil
+            }
+            if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+            return super.performKeyEquivalent(with: event)
+        }
     }
 
     private let font = NSFont.systemFont(ofSize: 36, weight: .regular)
