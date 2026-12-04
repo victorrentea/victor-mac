@@ -273,11 +273,12 @@ enum BrainBatteryIcon {
     }
 }
 
-/// ☕ The break in the 🧠 slot: the cup and the time left, red (the watch's colour),
-/// **inside one thin rounded frame** (2026-12-04) — a badge, so it reads as one
-/// thing and never as the unframed white `☕ 9:42`, the countdown *to* the break.
-/// An image, not a title: a status item's title cannot carry a border. Red on
-/// both a dark and a light menu bar; `systemRed` resolves when the bar draws it.
+/// ☕ The break in the 🧠 slot: the cup and the time left **inside one thin rounded
+/// frame** (2026-12-04) — a badge, so it reads as one thing and never as the
+/// unframed `☕ 9:42`, the countdown *to* the break. Time, frame and dividers are
+/// all `ink` (white on a dark bar, black on a light one); the frame was red until
+/// Victor asked for it white the same evening.
+/// An image, not a title: a status item's title cannot carry a border.
 enum BreakSlotIcon {
     static let height: CGFloat = 20
     static let padding: CGFloat = 6
@@ -353,12 +354,13 @@ enum BreakSlotIcon {
 
     static func draw(title: String, paused: Bool) {
         let l = layout(title: title)
-        // **One** red frame around the cup, the time and both buttons, so the lot
+        // **One** frame around the cup, the time and both buttons, so the lot
         // reads as a single control (Victor: *"conturul să înconjoare și butonul de
         // pauză și de stop … să înțeleg că e totul legat de o singură chestie"*).
+        // `ink` like the time (white on a dark bar), not red, since 2026-12-04.
         let whole = NSRect(origin: .zero, size: l.size)
         let frame = NSBezierPath(roundedRect: whole.insetBy(dx: frameWidth / 2, dy: frameWidth / 2), xRadius: 6, yRadius: 6)
-        NSColor.systemRed.setStroke()
+        ink.setStroke()
         frame.lineWidth = frameWidth
         frame.stroke()
         let s = text(title, paused: paused)
@@ -366,7 +368,7 @@ enum BreakSlotIcon {
         s.draw(at: NSPoint(x: l.badge.midX - ts.width / 2, y: l.badge.midY - ts.height / 2))
 
         // Thin dividers, frame to frame, keep ⏸/▶ and ⏹ apart without cells of their own.
-        NSColor.systemRed.withAlphaComponent(0.75).setFill()
+        ink.withAlphaComponent(0.75).setFill()
         for x in [l.pause.minX, l.stop.minX] {
             NSRect(x: x - 0.5, y: frameWidth, width: 1, height: height - 2 * frameWidth).fill()
         }
