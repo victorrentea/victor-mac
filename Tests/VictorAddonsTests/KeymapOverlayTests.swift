@@ -443,9 +443,11 @@ final class KeymapOverlayTests: XCTestCase {
         // who moved to - (27) on 2026-11-27.
         // Since 2026-11-25 Q U I O 0 9 8 7 6 - are Victor Effects' keys (its own tap
         // draws them), and stay on the sheet for the same reason W does.
-        XCTAssertEqual(CommandControlShortcuts.boundKeyCodes, [11, 0, 2, 8, 12, 14, 3, 5, 40, 37, 46, 45, 15, 1, 16, 17, 9, 13, 6, 31, 34, 35, 32, 7, 29, 25, 28, 26, 22, 23, 27])
+        XCTAssertEqual(CommandControlShortcuts.boundKeyCodes, [11, 0, 2, 8, 12, 14, 3, 5, 38, 40, 37, 46, 45, 15, 1, 16, 17, 9, 13, 6, 31, 34, 35, 32, 7, 29, 25, 28, 26, 22, 23, 27])
         // B (11) joined on 2026-12-03: the folder-less VS Code window to the front.
         XCTAssertEqual(CommandControlShortcuts.labels[11], "VSC\u{00A0}.txt")
+        // J (38) joined on 2026-12-04: Interact in Chrome.
+        XCTAssertEqual(CommandControlShortcuts.labels[38], "interact")
         XCTAssertEqual(CommandControlShortcuts.labels[22], "power")
         XCTAssertEqual(CommandControlShortcuts.labels[27], "inarius")
         XCTAssertEqual(CommandControlShortcuts.labels[23], "penguin")

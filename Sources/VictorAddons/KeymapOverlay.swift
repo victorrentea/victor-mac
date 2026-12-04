@@ -54,6 +54,7 @@ enum CommandControlShortcuts {
                          // "scratch" until 2026-12-04, when Victor asked for "VSC .txt".
                          // The space is a no-break one, so the label stays on one line
                          // instead of wrapping ".txt" under "VSC".
+        38: "interact",  // J — interact.victorrentea.ro in Chrome (2026-12-04)
         40: "catalog",   // K — training Catalog.docx (the 📕 rides in the corner)
         37: "📅",        // L — Google Calendar
         46: "remind",    // M — mail the selection (or the clipboard) to myself,

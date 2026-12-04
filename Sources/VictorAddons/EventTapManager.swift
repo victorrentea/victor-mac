@@ -95,6 +95,7 @@ class EventTapManager {
     var onPasteCompanyDetails: (() -> Void)?
     /// ⌘⌃N — open the "notes" Google Doc in Chrome.
     var onOpenNotesDoc: (() -> Void)?
+    var onOpenInteract: (() -> Void)?
     var onFocusVSCodeScratch: (() -> Void)?
     /// ⌘⌃F — open the 🎧 focus playlist on YouTube, on a random track.
     var onOpenFocusPlaylist: (() -> Void)?
@@ -198,6 +199,7 @@ private let VK_SECTION: CGKeyCode = 0x0A  // kVK_ISO_Section, the § key top-lef
     private let VK_Y: CGKeyCode = 0x10
     private let VK_U: CGKeyCode = 0x20
     private let VK_K: CGKeyCode = 0x28
+    private let VK_J: CGKeyCode = 0x26
     private let VK_B: CGKeyCode = 0x0B
     private let VK_L: CGKeyCode = 0x25
     private let VK_G: CGKeyCode = 0x05
@@ -1463,6 +1465,14 @@ private let VK_I: CGKeyCode = 0x22
         // Cmd+Ctrl+N → open the "notes" Google Doc in Chrome (suppress).
         if keyCode == VK_N && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global().async { [weak self] in self?.onOpenNotesDoc?() }
+            return nil
+        }
+
+        // Cmd+Ctrl+J → Interact (the training-assistant site) in Chrome (suppress);
+        // on this Mac the site walks straight into the live session. J sits next
+        // to K (the Catalog) and L (the calendar), the other "open X" keys.
+        if keyCode == VK_J && hasCmd && hasCtrl && !hasOpt {
+            DispatchQueue.global().async { [weak self] in self?.onOpenInteract?() }
             return nil
         }
 

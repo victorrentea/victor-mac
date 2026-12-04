@@ -2284,6 +2284,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                                       existing: AppDelegate.notesTab)
             }
         }
+        eventTap.onOpenInteract = { [weak self] in
+            DispatchQueue.main.async {
+                self?.openUrlInChrome("https://interact.victorrentea.ro/", target: .screenUnderMouse,
+                                      existing: AppDelegate.interactTab)
+            }
+        }
         eventTap.onFocusVSCodeScratch = { VSCodeScratchWindow.bringToFront() }
         eventTap.onOpenFocusPlaylist = { [weak self] in
             DispatchQueue.main.async { self?.startFocusPlaylist() }
@@ -2512,6 +2518,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     static let notesTab = ChromeBridge.TabSpec(
         match: ["*://docs.google.com/*"],
         contains: "1_SfS83iRqGxnrBixqOg66a-OYqH1dd6leV42B56_Juk")
+
+    /// ⌘⌃J: any Interact tab (landing, a session, the host view), not a new one per press.
+    static let interactTab = ChromeBridge.TabSpec(match: ["*://interact.victorrentea.ro/*"])
 
     /// The focus mix, identified by its list id — `RD<seed>` *is* the playlist's
     /// identity, and it survives whichever track the tab has wandered to since.
