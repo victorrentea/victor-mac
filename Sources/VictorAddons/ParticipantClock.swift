@@ -247,7 +247,8 @@ final class ParticipantClock {
             let mid = CGPoint(x: (b["X"] ?? 0) + (b["Width"] ?? 0) / 2, y: (b["Y"] ?? 0) + (b["Height"] ?? 0) / 2)
             // CG's origin is the primary screen's top-left; flip into AppKit's.
             let flipped = NSPoint(x: mid.x, y: (NSScreen.screens.first?.frame.maxY ?? 0) - mid.y)
-            return NSScreen.screens.first { $0.frame.contains(flipped) }.map { NSStringFromRect($0.frame) }
+            // `physical`: a front window on the 🪞 shared screen lights no bar Victor sees → nil.
+            return NSScreen.physical.first { $0.frame.contains(flipped) }.map { NSStringFromRect($0.frame) }
         }
         return nil
     }

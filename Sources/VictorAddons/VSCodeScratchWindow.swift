@@ -97,7 +97,7 @@ enum VSCodeScratchWindow {
         }
         let bounds = CGDisplayBounds(id)
         let menuBar: CGFloat = DispatchQueue.main.sync {
-            NSScreen.screens.first {
+            NSScreen.physical.first {
                 ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id
             }.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 0
         }

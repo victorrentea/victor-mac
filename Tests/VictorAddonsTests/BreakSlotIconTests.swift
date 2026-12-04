@@ -33,20 +33,21 @@ final class BreakSlotIconTests: XCTestCase {
         XCTAssertEqual(BreakSlotIcon.size(title: "☕ 04:15").width, BreakSlotIcon.size(title: "☕ 11:11").width)
     }
 
-    func testTheFrameIsRedAndTheButtonsTakeTheBarsTextColourOnBothMenuBars() {
+    func testTheFrameAndTheButtonsTakeTheBarsInkOnBothMenuBars() {
         let title = BreakTimeMirrorPolicy.title(remaining: 255, paused: false)
         let layout = BreakSlotIcon.layout(title: title)
         for dark in [true, false] {
             for paused in [false, true] {
                 let rep = render(title, paused: paused, dark: dark)
-                // Middle of the left edge: on the frame line.
-                let c = rep.colorAt(x: 1, y: rep.pixelsHigh / 2)!
-                XCTAssertGreaterThan(c.redComponent, 0.8, "frame, dark=\(dark)")
-                XCTAssertLessThan(c.blueComponent, 0.45, "frame, dark=\(dark)")
-                // …and the same one frame closes on the far side of ⏹.
-                let far = rep.colorAt(x: rep.pixelsWide - 2, y: rep.pixelsHigh / 2)!
-                XCTAssertGreaterThan(far.redComponent, 0.8, "frame end, dark=\(dark)")
-                XCTAssertLessThan(far.blueComponent, 0.45, "frame end, dark=\(dark)")
+                // The frame is the bar's ink too since 618ee15 (Victor: white, not red): white on
+                // the dark bar, black on the light one. Middle of the left edge, then the far
+                // side of ⏹ — the same one frame closes there.
+                for (what, x) in [("frame", 1), ("frame end", rep.pixelsWide - 2)] {
+                    let c = rep.colorAt(x: x, y: rep.pixelsHigh / 2)!
+                    let (lo, hi) = (min(c.redComponent, c.greenComponent, c.blueComponent),
+                                    max(c.redComponent, c.greenComponent, c.blueComponent))
+                    if dark { XCTAssertGreaterThan(lo, 0.9, "\(what), dark") } else { XCTAssertLessThan(hi, 0.25, "\(what), light") }
+                }
                 // The middle of ⏹ is solid glyph in the bar's text colour: white on dark, black on light.
                 let stop = rep.colorAt(x: Int((layout.stop.minX + BreakSlotIcon.buttonWidth / 2) * 2), y: rep.pixelsHigh / 2)!
                 if dark {

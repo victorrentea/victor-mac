@@ -47,7 +47,8 @@ class JoinLinkBanner: NSPanel {
     /// QR hung off the corner and the compact pill landed under the menu bar.
     private var targetDisplayID: CGDirectDisplayID?
     private var targetScreen: NSScreen {
-        NSScreen.screens.first { Self.displayID(of: $0) == targetDisplayID } ?? AppDelegate.findRetinaScreen()
+        // `physical`: never the 🪞 shared screen — an id that turned out to be it falls back to the Retina.
+        NSScreen.physical.first { Self.displayID(of: $0) == targetDisplayID } ?? AppDelegate.findRetinaScreen()
     }
     private static func displayID(of screen: NSScreen) -> CGDirectDisplayID? {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
@@ -447,11 +448,12 @@ class JoinLinkBanner: NSPanel {
     /// bar, nil if none is found. Status icons are layer-25 windows lying in the
     /// bar's band; ours are left out.
     static func statusItemsMinX(on screen: NSScreen, barHeight: CGFloat) -> CGFloat? {
-        guard let primary = NSScreen.screens.first,
+        // The primary screen, only to flip coordinates — the one read of the raw list here.
+        guard let primaryMaxY = NSScreen.screens.first?.frame.maxY,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
         else { return nil }
         // Window bounds are in global display coordinates: origin top-left of the primary.
-        let bandTop = primary.frame.maxY - screen.frame.maxY
+        let bandTop = primaryMaxY - screen.frame.maxY
         let band = CGRect(x: screen.frame.minX, y: bandTop, width: screen.frame.width, height: barHeight)
         let own = Set(NSApp.windows.compactMap { $0 is JoinLinkBanner ? $0.windowNumber : nil })
         var minX: CGFloat?
