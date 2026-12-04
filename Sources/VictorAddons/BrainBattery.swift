@@ -594,6 +594,13 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }
 
+    /// Before the menu is drawn: borrow the ☕️ Break submenu for `breakRow`. Without it the
+    /// row has neither action nor submenu, and AppKit greys it out (lost once on 2026-12-04).
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === self.menu else { return }
+        lendBreakSubmenu?(breakRow)
+    }
+
     /// The ☕ rows exist only during a break; the first one says what a click does *now*.
     private func syncBreakRows() {
         for row in [pauseRow, stopRow, breakControlsSeparator] { row.isHidden = !breakActive }
