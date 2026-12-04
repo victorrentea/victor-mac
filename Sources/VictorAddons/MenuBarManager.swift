@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 4, 19:33"
+    static let BUILD_TIME = "Dec 4, 19:49"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool

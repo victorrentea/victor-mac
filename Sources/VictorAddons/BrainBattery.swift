@@ -316,16 +316,19 @@ enum BreakSlotIcon {
 
     static func text(_ title: String, paused: Bool = false) -> NSAttributedString {
         NSAttributedString(string: title, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold),
-            // Paused: the digits step back; the ▶ beside them says why.
-            .foregroundColor: NSColor.systemRed.withAlphaComponent(paused ? 0.55 : 1),
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
+            // The bar's own text colour — white on a dark bar, black on a light one.
+            // Red digits were unreadable on Victor's blue, translucent bar (2026-12-04:
+            // *"contrastul foarte prost … tot textul pe alb, frumos, bold"*); red is the
+            // frame's only. Paused: a moderate step back; the ▶ beside it is the real cue.
+            .foregroundColor: ink.withAlphaComponent(paused ? 0.7 : 1),
         ])
     }
 
     static func layout(title: String) -> Layout {
         let badge = NSRect(x: 0, y: 0, width: ceil(text(title).size().width) + 2 * padding, height: height)
-        let pause = NSRect(x: badge.maxX + gap, y: 0, width: buttonWidth, height: height)
-        let stop = NSRect(x: pause.maxX + 1, y: 0, width: buttonWidth, height: height)
+        let pause = NSRect(x: badge.maxX, y: 0, width: buttonWidth, height: height)
+        let stop = NSRect(x: pause.maxX, y: 0, width: buttonWidth + 2, height: height)   // + the frame's round end
         return Layout(badge: badge, pause: pause, stop: stop)
     }
 
@@ -341,23 +344,33 @@ enum BreakSlotIcon {
         return image
     }
 
+    static let frameWidth: CGFloat = 1.5
+    /// Pure white on a dark bar, pure black on a light one — `labelColor` is only
+    /// 85% of either, and on a translucent bar every bit of contrast counts.
+    static let ink = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
+    }
+
     static func draw(title: String, paused: Bool) {
         let l = layout(title: title)
-        let frame = NSBezierPath(roundedRect: l.badge.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        NSColor.systemRed.withAlphaComponent(0.9).setStroke()
-        frame.lineWidth = 1
+        // **One** red frame around the cup, the time and both buttons, so the lot
+        // reads as a single control (Victor: *"conturul să înconjoare și butonul de
+        // pauză și de stop … să înțeleg că e totul legat de o singură chestie"*).
+        let whole = NSRect(origin: .zero, size: l.size)
+        let frame = NSBezierPath(roundedRect: whole.insetBy(dx: frameWidth / 2, dy: frameWidth / 2), xRadius: 6, yRadius: 6)
+        NSColor.systemRed.setStroke()
+        frame.lineWidth = frameWidth
         frame.stroke()
         let s = text(title, paused: paused)
         let ts = s.size()
         s.draw(at: NSPoint(x: l.badge.midX - ts.width / 2, y: l.badge.midY - ts.height / 2))
 
-        // The buttons: the bar's own text colour (white on a dark bar, black on a
-        // light one), each in a faint rounded cell so it reads as something to press.
-        for cell in [l.pause, l.stop] {
-            NSColor.labelColor.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: cell.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5).fill()
+        // Thin dividers, frame to frame, keep ⏸/▶ and ⏹ apart without cells of their own.
+        NSColor.systemRed.withAlphaComponent(0.75).setFill()
+        for x in [l.pause.minX, l.stop.minX] {
+            NSRect(x: x - 0.5, y: frameWidth, width: 1, height: height - 2 * frameWidth).fill()
         }
-        NSColor.labelColor.withAlphaComponent(0.9).setFill()
+        ink.setFill()
         let g: CGFloat = 9          // glyph box
         let p = NSRect(x: l.pause.midX - g / 2, y: l.pause.midY - g / 2, width: g, height: g)
         if paused {
@@ -372,8 +385,8 @@ enum BreakSlotIcon {
                 NSBezierPath(roundedRect: NSRect(x: x, y: p.minY, width: 3, height: g), xRadius: 0.75, yRadius: 0.75).fill()
             }
         }
-        let q = NSRect(x: l.stop.midX - 4, y: l.stop.midY - 4, width: 8, height: 8)
-        NSBezierPath(roundedRect: q, xRadius: 1.5, yRadius: 1.5).fill()   // ⏹
+        let cx = l.stop.minX + buttonWidth / 2      // the cell's extra 2 pt are the frame's
+        NSBezierPath(roundedRect: NSRect(x: cx - 4, y: l.stop.midY - 4, width: 8, height: 8), xRadius: 1.5, yRadius: 1.5).fill()   // ⏹
     }
 }
 

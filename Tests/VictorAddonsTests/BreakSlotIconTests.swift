@@ -13,7 +13,8 @@ final class BreakSlotIconTests: XCTestCase {
         NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-            (dark ? NSColor.black : NSColor(white: 0.93, alpha: 1)).setFill()
+            // Dark: the blue of Victor's real, translucent bar (sampled off his screenshot).
+            (dark ? NSColor(deviceRed: 52 / 255, green: 131 / 255, blue: 190 / 255, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
             NSRect(origin: .zero, size: size).fill()
             BreakSlotIcon.draw(title: title, paused: paused)
             NSGraphicsContext.restoreGraphicsState()
@@ -38,25 +39,37 @@ final class BreakSlotIconTests: XCTestCase {
         for dark in [true, false] {
             for paused in [false, true] {
                 let rep = render(title, paused: paused, dark: dark)
-                // Middle of the left edge: on the 1 pt frame line.
+                // Middle of the left edge: on the frame line.
                 let c = rep.colorAt(x: 1, y: rep.pixelsHigh / 2)!
-                XCTAssertGreaterThan(c.redComponent, 0.7, "frame, dark=\(dark)")
-                XCTAssertLessThan(c.greenComponent, 0.45, "frame, dark=\(dark)")
-                // Just inside the frame, left of the cup: still the bar.
-                let inside = rep.colorAt(x: 5, y: rep.pixelsHigh / 2)!
-                XCTAssertEqual(inside.redComponent, inside.blueComponent, accuracy: 0.05, "inside, dark=\(dark)")
-                // The middle of ⏹ is solid glyph: light on a dark bar, dark on a light one.
-                let stop = rep.colorAt(x: Int(layout.stop.midX * 2), y: rep.pixelsHigh / 2)!
-                if dark { XCTAssertGreaterThan(stop.redComponent, 0.75) } else { XCTAssertLessThan(stop.redComponent, 0.3) }
+                XCTAssertGreaterThan(c.redComponent, 0.8, "frame, dark=\(dark)")
+                XCTAssertLessThan(c.blueComponent, 0.45, "frame, dark=\(dark)")
+                // …and the same one frame closes on the far side of ⏹.
+                let far = rep.colorAt(x: rep.pixelsWide - 2, y: rep.pixelsHigh / 2)!
+                XCTAssertGreaterThan(far.redComponent, 0.8, "frame end, dark=\(dark)")
+                XCTAssertLessThan(far.blueComponent, 0.45, "frame end, dark=\(dark)")
+                // The middle of ⏹ is solid glyph in the bar's text colour: white on dark, black on light.
+                let stop = rep.colorAt(x: Int((layout.stop.minX + BreakSlotIcon.buttonWidth / 2) * 2), y: rep.pixelsHigh / 2)!
+                if dark {
+                    XCTAssertGreaterThan(min(stop.redComponent, stop.greenComponent, stop.blueComponent), 0.9)
+                } else {
+                    XCTAssertLessThan(max(stop.redComponent, stop.greenComponent, stop.blueComponent), 0.25)
+                }
             }
         }
+    }
+
+    func testTheTimeIsTheBarsTextColourNotRed() {
+        let color = BreakSlotIcon.text("☕ 04:15").attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(color, BreakSlotIcon.ink.withAlphaComponent(1))
+        let font = BreakSlotIcon.text("☕ 04:15").attribute(.font, at: 2, effectiveRange: nil) as? NSFont
+        XCTAssertTrue(font?.fontDescriptor.symbolicTraits.contains(.bold) ?? false)
     }
 
     func testPauseAndPlayShareOneCellSoNothingShifts() {
         let running = BreakSlotIcon.layout(title: BreakTimeMirrorPolicy.title(remaining: 255, paused: false))
         // The slot never puts ⏸ in the badge's text: paused or not, same title, same layout.
         XCTAssertEqual(running.pause.width, BreakSlotIcon.buttonWidth)
-        XCTAssertEqual(running.stop.width, BreakSlotIcon.buttonWidth)
+        XCTAssertEqual(running.stop.minX, running.pause.maxX)   // one frame, no gap between the parts
         XCTAssertEqual(running.size.width, running.stop.maxX)
         XCTAssertEqual(BreakSlotIcon.image(title: "☕ 04:15", paused: true).size,
                        BreakSlotIcon.image(title: "☕ 04:15", paused: false).size)
@@ -68,7 +81,7 @@ final class BreakSlotIconTests: XCTestCase {
         XCTAssertEqual(l.part(atX: l.pause.midX), .pause)
         XCTAssertEqual(l.part(atX: l.pause.minX), .pause)
         XCTAssertEqual(l.part(atX: l.stop.midX), .stop)
-        XCTAssertEqual(l.part(atX: l.badge.maxX + 1), .badge)   // the gap
+        XCTAssertEqual(l.part(atX: l.badge.maxX - 1), .badge)
         XCTAssertEqual(l.part(atX: -3), .badge)
         XCTAssertEqual(l.part(atX: l.stop.maxX + 4), .stop)
     }
