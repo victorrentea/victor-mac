@@ -297,6 +297,8 @@ enum BreakSlotIcon {
         let pause: NSRect
         let stop: NSRect
         var size: NSSize { NSSize(width: stop.maxX, height: BreakSlotIcon.height) }
+        /// The countdown *to* the break has no ⏹ (cancel is in its menu): a zero-width cell.
+        var hasStop: Bool { stop.width > 0 }
 
         func rect(_ part: Part) -> NSRect {
             switch part {
@@ -309,39 +311,42 @@ enum BreakSlotIcon {
         /// The part under `x` (image coordinates); the gaps belong to the neighbour
         /// on the left, and anything outside the image to the nearest end.
         func part(atX x: CGFloat) -> Part {
-            if x >= stop.minX { return .stop }
+            if hasStop, x >= stop.minX { return .stop }
             if x >= pause.minX { return .pause }
             return .badge
         }
     }
 
-    static func text(_ title: String, paused: Bool = false) -> NSAttributedString {
+    static func text(_ title: String, paused: Bool = false, flash: Bool = false) -> NSAttributedString {
         NSAttributedString(string: title, attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
             // The bar's own text colour — white on a dark bar, black on a light one.
             // Red digits were unreadable on Victor's blue, translucent bar (2026-12-04:
             // *"contrastul foarte prost … tot textul pe alb, frumos, bold"*); red is the
             // frame's only. Paused: a moderate step back; the ▶ beside it is the real cue.
-            .foregroundColor: ink.withAlphaComponent(paused ? 0.7 : 1),
+            // `flash`: a ☕ −1 just landed on the countdown — red for a moment.
+            .foregroundColor: flash ? NSColor.systemRed : ink.withAlphaComponent(paused ? 0.7 : 1),
         ])
     }
 
-    static func layout(title: String) -> Layout {
+    /// `stop: false` — the countdown to the break (2026-12-04, Victor picked
+    /// `→☕ 9:42 │ ⏸`): the last cell, ⏸, takes the frame's round end instead.
+    static func layout(title: String, stop hasStop: Bool = true) -> Layout {
         let badge = NSRect(x: 0, y: 0, width: ceil(text(title).size().width) + 2 * padding, height: height)
-        let pause = NSRect(x: badge.maxX, y: 0, width: buttonWidth, height: height)
-        let stop = NSRect(x: pause.maxX, y: 0, width: buttonWidth + 2, height: height)   // + the frame's round end
+        let pause = NSRect(x: badge.maxX, y: 0, width: buttonWidth + (hasStop ? 0 : 2), height: height)
+        let stop = NSRect(x: pause.maxX, y: 0, width: hasStop ? buttonWidth + 2 : 0, height: height)   // + the frame's round end
         return Layout(badge: badge, pause: pause, stop: stop)
     }
 
-    static func size(title: String) -> NSSize { layout(title: title).size }
+    static func size(title: String, stop: Bool = true) -> NSSize { layout(title: title, stop: stop).size }
 
-    static func image(title: String, paused: Bool) -> NSImage {
-        let image = NSImage(size: size(title: title), flipped: false) { _ in
-            draw(title: title, paused: paused)
+    static func image(title: String, paused: Bool, stop: Bool = true, flash: Bool = false) -> NSImage {
+        let image = NSImage(size: size(title: title, stop: stop), flipped: false) { _ in
+            draw(title: title, paused: paused, stop: stop, flash: flash)
             return true
         }
         image.isTemplate = false
-        image.accessibilityDescription = "Break: " + title + (paused ? ", paused" : "")
+        image.accessibilityDescription = (stop ? "Break: " : "Until the break: ") + title + (paused ? ", paused" : "")
         return image
     }
 
@@ -352,8 +357,8 @@ enum BreakSlotIcon {
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
     }
 
-    static func draw(title: String, paused: Bool) {
-        let l = layout(title: title)
+    static func draw(title: String, paused: Bool, stop: Bool = true, flash: Bool = false) {
+        let l = layout(title: title, stop: stop)
         // **One** frame around the cup, the time and both buttons, so the lot
         // reads as a single control (Victor: *"conturul să înconjoare și butonul de
         // pauză și de stop … să înțeleg că e totul legat de o singură chestie"*).
@@ -363,18 +368,19 @@ enum BreakSlotIcon {
         ink.setStroke()
         frame.lineWidth = frameWidth
         frame.stroke()
-        let s = text(title, paused: paused)
+        let s = text(title, paused: paused, flash: flash)
         let ts = s.size()
         s.draw(at: NSPoint(x: l.badge.midX - ts.width / 2, y: l.badge.midY - ts.height / 2))
 
         // Thin dividers, frame to frame, keep ⏸/▶ and ⏹ apart without cells of their own.
         ink.withAlphaComponent(0.75).setFill()
-        for x in [l.pause.minX, l.stop.minX] {
+        for x in l.hasStop ? [l.pause.minX, l.stop.minX] : [l.pause.minX] {
             NSRect(x: x - 0.5, y: frameWidth, width: 1, height: height - 2 * frameWidth).fill()
         }
         ink.setFill()
         let g: CGFloat = 9          // glyph box
-        let p = NSRect(x: l.pause.midX - g / 2, y: l.pause.midY - g / 2, width: g, height: g)
+        let px = l.pause.minX + buttonWidth / 2      // a last cell's extra 2 pt are the frame's
+        let p = NSRect(x: px - g / 2, y: l.pause.midY - g / 2, width: g, height: g)
         if paused {
             let tri = NSBezierPath()               // ▶
             tri.move(to: NSPoint(x: p.minX + 1, y: p.minY))
@@ -387,6 +393,7 @@ enum BreakSlotIcon {
                 NSBezierPath(roundedRect: NSRect(x: x, y: p.minY, width: 3, height: g), xRadius: 0.75, yRadius: 0.75).fill()
             }
         }
+        guard l.hasStop else { return }
         let cx = l.stop.minX + buttonWidth / 2      // the cell's extra 2 pt are the frame's
         NSBezierPath(roundedRect: NSRect(x: cx - 4, y: l.stop.midY - 4, width: 8, height: 8), xRadius: 1.5, yRadius: 1.5).fill()   // ⏹
     }
@@ -447,8 +454,11 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// ☕ `UntilBreakCountdown` borrows this slot while it counts: the time to
     /// the break sits exactly where the battery was, and the battery comes back
     /// at zero. Shown even with the battery ticked off.
-    private var countdownTitle: NSAttributedString?
+    /// Drawn as `→☕ 9:42 │ ⏸` since 2026-12-04 (`BreakSlotIcon` with no ⏹).
+    private var countdown: UntilBreakCountdown.Face?
     private var countdownMenu: NSMenu?
+    /// Set by `AppDelegate`: the countdown's ⏸/▶ (`UntilBreakCountdown.togglePause`).
+    var onCountdownTogglePause: (() -> Void)?
     /// ☕ A break is on: the slot shows a coffee and the break's time left instead
     /// of the battery that is about to refill (2026-11-24, Victor: *"în timpul
     /// pauzei, în locul bateriei depleted, o să apară o cafea"*; the time beside
@@ -515,12 +525,21 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     /// ☕ Lend the slot to the countdown (`title` non-nil) or take it back (nil).
-    func showCountdown(_ title: NSAttributedString?, menu: NSMenu) {
-        let modeChanged = (title == nil) != (countdownTitle == nil)
-        countdownTitle = title
+    func showCountdown(_ face: UntilBreakCountdown.Face?, menu: NSMenu) {
+        guard face != countdown || menu !== countdownMenu else { return }
+        let modeChanged = (face == nil) != (countdown == nil)
+        countdown = face
         countdownMenu = menu
-        if title == nil { hoverTip.update(remaining: nil) }   // the item may go away before a draw()
+        if face == nil { hoverTip.update(remaining: nil) }   // the item may go away before a draw()
         if modeChanged { syncItem() } else { draw() }
+    }
+
+    /// The framed badge in the slot right now — the countdown to the break or the
+    /// break itself — with what it is drawn from.
+    private var badge: (title: String, paused: Bool, stop: Bool, flash: Bool)? {
+        if let c = countdown { return (c.badge, c.paused, false, c.flash) }
+        if let t = breakTitle { return (t, breakPaused, true, false) }
+        return nil
     }
 
     /// From `BreakTimeMirror`'s once-a-second tick: the real break's time left, nil when none.
@@ -556,7 +575,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     private func syncItem() {
-        let visible = enabled || countdownTitle != nil || breakActive
+        let visible = enabled || countdown != nil || breakActive
         if visible, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.menu = menu
@@ -587,24 +606,26 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// A click on the slot during a break (it has no `menu` then, see `draw`): the
     /// part under the pointer acts at once — ⏸/▶, ⏹ — and the badge opens the menu.
     @objc private func slotClicked() {
-        guard breakActive, let button = statusItem?.button, let title = breakTitle else { return }
+        guard let b = badge, let button = statusItem?.button else { return }
+        let layout = BreakSlotIcon.layout(title: b.title, stop: b.stop)
         let x = NSApp.currentEvent.map { button.convert($0.locationInWindow, from: nil).x } ?? 0
-        pressBreakPart(BreakSlotIcon.layout(title: title).part(atX: x - imageOriginX(in: button, title: title)))
+        pressBreakPart(layout.part(atX: x - imageOriginX(in: button, width: layout.size.width)))
     }
 
     /// The image is centred in the button, which is a little wider than it.
-    private func imageOriginX(in button: NSStatusBarButton, title: String) -> CGFloat {
-        (button.bounds.width - BreakSlotIcon.size(title: title).width) / 2
+    private func imageOriginX(in button: NSStatusBarButton, width: CGFloat) -> CGFloat {
+        (button.bounds.width - width) / 2
     }
 
     private func pressBreakPart(_ part: BreakSlotIcon.Part) {
+        let counting = countdown != nil
         switch part {
-        case .pause: onBreakTogglePause?()
-        case .stop: onBreakStop?()
+        case .pause: if counting { onCountdownTogglePause?() } else { onBreakTogglePause?() }
+        case .stop: if !counting { onBreakStop?() }
         case .badge:
             guard let item = statusItem else { return }
             showingSlotMenu = true
-            item.menu = menu
+            item.menu = counting ? countdownMenu : menu
             item.button?.performClick(nil)     // returns when the menu closes
             showingSlotMenu = false
             draw()
@@ -618,7 +639,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         guard key != breakTipsKey else { return }
         breakTipsKey = key
         button.removeAllToolTips()
-        let x0 = imageOriginX(in: button, title: title)
+        let x0 = imageOriginX(in: button, width: layout.size.width)
         for part in [BreakSlotIcon.Part.badge, .pause, .stop] {
             var r = layout.rect(part).offsetBy(dx: x0, dy: 0)
             r.origin.y = 0; r.size.height = button.bounds.height
@@ -645,16 +666,18 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
             "\"stopTip\":\"\(breakActive ? BreakSlotMenu.tip(.stop, paused: breakPaused) : "")\"," +
             "\"itemHasMenu\":\(statusItem?.menu != nil),\"clickGoesToSlot\":\(button?.action == #selector(slotClicked))," +
             "\"pauseRow\":\"\(pauseRow.isHidden ? "" : pauseRow.title)\"," +
-            "\"stopRow\":\"\(stopRow.isHidden ? "" : stopRow.title)\"}"
+            "\"stopRow\":\"\(stopRow.isHidden ? "" : stopRow.title)\"," +
+            "\"countdown\":\"\(countdown?.badge ?? "")\",\"countdownPaused\":\(countdown?.paused ?? false)," +
+            "\"countdownImageW\":\(countdown != nil ? Int(size.width) : 0)}"
     }
 
     /// `GET /test/break/slot?click=pause|stop`: a click in the middle of that bar
     /// button, through the same hit test a real click takes (never the badge — its
     /// menu would stay open on the screen).
     func clickBreakRowForTest(_ which: String) -> Bool {
-        guard breakActive, let title = breakTitle, let part = BreakSlotIcon.Part(rawValue: which), part != .badge
-        else { return false }
-        let layout = BreakSlotIcon.layout(title: title)
+        guard let b = badge, let part = BreakSlotIcon.Part(rawValue: which), part != .badge else { return false }
+        let layout = BreakSlotIcon.layout(title: b.title, stop: b.stop)
+        guard layout.rect(part).width > 0 else { return false }   // no ⏹ on the countdown
         pressBreakPart(layout.part(atX: layout.rect(part).midX))
         return true
     }
@@ -686,21 +709,27 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         for (row, line) in zip(statusRows, summary) { row.title = line }
         let batteryShown = enabled && !breakActive
             && BrainEnergy.isShown(state, reference: reference, hiddenAt: BrainBatterySettings.hiddenAt)
-        statusItem?.isVisible = countdownTitle != nil || breakActive || batteryShown
+        statusItem?.isVisible = countdown != nil || breakActive || batteryShown
         setPingField(BrainEnergy.tabletField(state, shown: batteryShown))
         draw()
     }
 
     private func draw() {
         guard let item = statusItem else { return }
-        if let countdownTitle {
-            item.button?.image = nil
-            item.button?.attributedTitle = countdownTitle
+        if let countdown, let button = item.button {
+            // Like the break below: no menu on the item, so ⏸/▶ acts on the first
+            // click; the badge pops the menu (Pause/Resume, Cancel) by hand.
+            if !showingSlotMenu { item.menu = nil }
+            if !breakTipsKey.isEmpty { breakTipsKey = ""; button.removeAllToolTips() }
+            button.target = self
+            button.action = #selector(slotClicked)
+            button.title = ""
+            button.image = BreakSlotIcon.image(title: countdown.badge, paused: countdown.paused,
+                                               stop: false, flash: countdown.flash)
             // The big card (`UntilBreakHoverTip`) replaces the native tooltip:
             // both at once would stack a small grey one over it.
-            item.button?.toolTip = nil
-            item.menu = countdownMenu
-            hoverTip.update(remaining: countdownTitle.string.replacingOccurrences(of: "☕ ", with: ""))
+            button.toolTip = nil
+            hoverTip.update(remaining: countdown.time + (countdown.paused ? " (paused)" : ""))
             return
         }
         if let breakTitle, let button = item.button {
@@ -719,8 +748,8 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         if !breakTipsKey.isEmpty {
             breakTipsKey = ""
             item.button?.removeAllToolTips()
-            item.button?.action = nil
         }
+        item.button?.action = nil          // the countdown and the break both set it
         item.menu = menu
         item.button?.title = ""
         item.button?.image = BrainBatteryIcon.image(for: state, blinkOn: blinkOn)

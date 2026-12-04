@@ -1855,10 +1855,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         brainBattery.setVisible(BrainBatterySettings.isEnabled)
         menuBarManager.onToggleBrainBattery = { [weak brainBattery] on in brainBattery?.setVisible(on) }
         self.brainBattery = brainBattery
-        untilBreak.render = { [weak self, weak brainBattery] title in
+        untilBreak.render = { [weak self, weak brainBattery] face in
             guard let self else { return }
-            brainBattery?.showCountdown(title, menu: self.untilBreak.menu)
+            brainBattery?.showCountdown(face, menu: self.untilBreak.menu)
         }
+        brainBattery.onCountdownTogglePause = { [weak self] in self?.untilBreak.togglePause() }
         // Zero: a gong, and the ☕️ Break menu opens to pick the break's length —
         // the usual watch follows from there.
         untilBreak.onExpired = { [weak self] in

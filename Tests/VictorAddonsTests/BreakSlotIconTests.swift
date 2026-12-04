@@ -87,6 +87,26 @@ final class BreakSlotIconTests: XCTestCase {
         XCTAssertEqual(l.part(atX: l.stop.maxX + 4), .stop)
     }
 
+    /// The countdown to the break (2026-12-04): `→☕ 9:42 │ ⏸`, no ⏹ — ⏸ is the last cell
+    /// and takes the frame's round end, and no click can land on a ⏹ that is not drawn.
+    func testTheCountdownBadgeHasPauseButNoStop() {
+        let l = BreakSlotIcon.layout(title: "→☕ 9:42", stop: false)
+        XCTAssertFalse(l.hasStop)
+        XCTAssertEqual(l.pause.width, BreakSlotIcon.buttonWidth + 2)
+        XCTAssertEqual(l.size.width, l.pause.maxX)
+        XCTAssertEqual(l.part(atX: l.pause.midX), .pause)
+        XCTAssertEqual(l.part(atX: l.size.width + 4), .pause)
+        XCTAssertLessThan(l.size.width, BreakSlotIcon.layout(title: "→☕ 9:42").size.width)
+        XCTAssertEqual(BreakSlotIcon.image(title: "→☕ 9:42", paused: false, stop: false).size, l.size)
+    }
+
+    func testARedFlashOnlyWhenAMinuteLands() {
+        let red = BreakSlotIcon.text("→☕ 9:42", flash: true).attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(red, NSColor.systemRed)
+        let ink = BreakSlotIcon.text("→☕ 9:42").attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
+        XCTAssertEqual(ink, BreakSlotIcon.ink.withAlphaComponent(1))
+    }
+
     func testEachButtonHasItsOwnTooltip() {
         XCTAssertTrue(BreakSlotMenu.tip(.pause, paused: false).hasPrefix("Pause"))
         XCTAssertTrue(BreakSlotMenu.tip(.pause, paused: true).hasPrefix("Resume"))

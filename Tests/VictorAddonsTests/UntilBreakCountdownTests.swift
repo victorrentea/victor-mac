@@ -11,6 +11,13 @@ final class UntilBreakCountdownTests: XCTestCase {
         XCTAssertEqual(UntilBreakCountdown.title(remaining: -3), "☕ 0:00")
     }
 
+    /// The slot's badge: an arrow first, so the countdown TO the break never reads as the break.
+    func testTheBadgeSaysUntilTheCoffee() {
+        let face = UntilBreakCountdown.Face(remaining: 582, paused: false, flash: false)
+        XCTAssertEqual(face.badge, "→☕ 9:42")
+        XCTAssertEqual(face.time, "9:42")
+    }
+
     /// Rounded up: the slot never reads 0:00 while there is still time left.
     func testRemainingRoundsUpAndClampsAtZero() {
         XCTAssertEqual(UntilBreakCountdown.remaining(deadline: t0 + 59.2, now: t0), 60)
