@@ -110,7 +110,29 @@ enum CaretLocator {
         if let after = bounds(in: element, location: location, length: 1), after.height >= 4 {
             return CGRect(x: after.minX, y: after.minY, width: 0, height: after.height)
         }
-        return nil
+        return markerCaretRect(in: element)
+    }
+
+    /// **Chromium (Chrome, VS Code, every Electron app) answers
+    /// `AXBoundsForRange` with `.success` and a 0×0 rect at (0, screen height)**
+    /// for any range, measured 2026-12-04, so the index route above always
+    /// misses there. Its WebKit-style text markers do work:
+    /// `AXSelectedTextMarkerRange` → `AXBoundsForTextMarkerRange` gave the
+    /// real caret (0 wide, one line tall) in a Chrome web form field and in the
+    /// VS Code editor — even with `editor.accessibilitySupport: off`. A
+    /// selection comes back as its bounding box; its left edge and first-line
+    /// height stand in for the caret.
+    private static func markerCaretRect(in element: AXUIElement) -> CGRect? {
+        var markerRange: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, "AXSelectedTextMarkerRange" as CFString, &markerRange) == .success,
+              let markerRange else { return nil }
+        var raw: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+            element, "AXBoundsForTextMarkerRange" as CFString, markerRange, &raw) == .success,
+            let value = raw, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(value as! AXValue, .cgRect, &rect), rect.height >= 4 else { return nil }
+        return CGRect(x: rect.minX, y: rect.minY, width: 0, height: min(rect.height, 60))
     }
 
     private static func bounds(in element: AXUIElement, location: Int, length: Int) -> CGRect? {

@@ -72,13 +72,26 @@ tell where the cursor is … the same font/face/weight around the cursor"*.
 **On ⌘⇧V the text caret of the front app is read once through AX**
 (`CaretLocator`): focused element → `AXSelectedTextRange` →
 `AXBoundsForRange` (a zero-length range; if the app answers that with nothing,
-the character before the caret and its right edge, then the one after it) →
+the character before the caret and its right edge, then the one after it; if
+all three miss, `AXSelectedTextMarkerRange` → `AXBoundsForTextMarkerRange`) →
 `AXAttributedStringForRange` on the character before the caret for its
 `AXFont` (PostScript name + size, so face and weight come with it) and colours.
 Every call has a 0.15 s messaging timeout. Electron apps get
 `AXManualAccessibility` set on a miss and one retry; Chrome's
 `AXEnhancedUserInterface` is **not** touched (it breaks window animation and
 tiling).
+
+**Chromium needs the text-marker route (2026-12-04).** Victor: ⌘⇧V in a web
+form field in Chrome and in the VS Code editor showed the centred bezel, not
+the bubble. Measured: Chrome and VS Code answer `AXBoundsForRange` with
+`.success` and a 0×0 rect at (0, screen height) for *every* range, so all
+three index reads miss. Their text markers work: the collapsed
+`AXSelectedTextMarkerRange` measured with `AXBoundsForTextMarkerRange` is the
+real caret (VS Code: 0 × 36 at the cursor, even with
+`editor.accessibilitySupport: off`, which only empties the text, not the
+caret). Chrome's **omnibox** is the exception: a native field that offers no
+markers, and while its dropdown is open the focused element is a suggestion
+row — still the bezel there.
 
 **Found ⇒ a bubble, not the bezel:**
 
