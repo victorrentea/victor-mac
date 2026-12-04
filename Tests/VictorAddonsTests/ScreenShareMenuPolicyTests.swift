@@ -22,4 +22,20 @@ final class ScreenShareMenuPolicyTests: XCTestCase {
         XCTAssertEqual(ScreenShareMenuPolicy.tooltip(.external, externalScreens: 1), "An external screen is connected")
         XCTAssertEqual(ScreenShareMenuPolicy.tooltip(.external, externalScreens: 2), "2 external screens are connected")
     }
+
+    /// A projector mirroring the Retina has no `NSScreen` of its own, yet it is a
+    /// second screen beside Victor: it must keep 📡 (and Arrange Monitors) on the bar.
+    func testMirroredProjectorCountsAsExternal() {
+        // Online list during a mirror: the Retina and the projector, one NSScreen between them.
+        let mirrored = [(builtin: true, virtual: false), (builtin: false, virtual: false)]
+        XCTAssertEqual(ScreenShareMenuPolicy.externalCount(mirrored), 1)
+        XCTAssertEqual(ScreenShareMenuPolicy.reason(externalScreens: ScreenShareMenuPolicy.externalCount(mirrored),
+                                                    meetingAppRunning: false, sharing: false), .external)
+    }
+
+    func testRetinaAloneAndTheVirtualScreenAreNotExternal() {
+        XCTAssertEqual(ScreenShareMenuPolicy.externalCount([(builtin: true, virtual: false)]), 0)
+        XCTAssertEqual(ScreenShareMenuPolicy.externalCount([(builtin: true, virtual: false), (builtin: false, virtual: true)]), 0)
+        XCTAssertEqual(ScreenShareMenuPolicy.externalCount([(builtin: false, virtual: false), (builtin: false, virtual: false)]), 2)
+    }
 }

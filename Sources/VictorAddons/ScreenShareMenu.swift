@@ -24,6 +24,16 @@ enum ScreenShareMenuPolicy {
         return nil
     }
 
+    /// How many screens besides the Retina are plugged in, counted over the
+    /// **online** display list, not `NSScreen.screens`: a projector mirroring the
+    /// Retina collapses into the Retina's one `NSScreen`, so on 2026-12-04, with
+    /// the ASUS gone and the HDMI projector mirrored, the 📡 item (and its
+    /// Arrange Monitors) vanished the moment Zoom quit — while PowerPoint was
+    /// putting the show on the wrong screen. 🪞's invisible screen never counts.
+    static func externalCount(_ displays: [(builtin: Bool, virtual: Bool)]) -> Int {
+        displays.filter { !$0.builtin && !$0.virtual }.count
+    }
+
     static func tooltip(_ reason: Reason, externalScreens: Int) -> String {
         switch reason {
         case .sharing: return "Sharing your screen in Zoom/Teams"
@@ -54,7 +64,8 @@ enum ScreenShareMenuPolicy {
 /// Mirror does not answer.
 ///
 /// The item **exists only while something is shared or about to be**
-/// (`ScreenShareMenuPolicy`): an external screen (projector, HDMI, the ASUS),
+/// (`ScreenShareMenuPolicy`): an external screen (projector, HDMI, the ASUS —
+/// mirrored or not),
 /// Zoom or Teams running, or a live share seen by `MeetingShareWatch`. A live
 /// share draws a red dot on the icon. Like 🖥️ VM (`TartVMIndicator`) it is
 /// created and removed, never `isVisible`-toggled: a hidden status item is a
@@ -120,12 +131,11 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
 
     @objc private func changed() { DispatchQueue.main.async { [weak self] in self?.refresh() } }
 
+    /// Mirrored displays included (`ScreenShareMenuPolicy.externalCount`).
     static func externalScreenCount() -> Int {
-        NSScreen.physical.filter { screen in
-            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            else { return false }
-            return CGDisplayIsBuiltin(id.uint32Value) == 0
-        }.count
+        ScreenShareMenuPolicy.externalCount(KnownDisplays.onlineDisplayIDs().map {
+            (builtin: CGDisplayIsBuiltin($0) != 0, virtual: VirtualDesktop.isVirtual($0))
+        })
     }
 
     static func meetingAppRunning() -> Bool {
