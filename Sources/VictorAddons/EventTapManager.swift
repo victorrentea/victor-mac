@@ -522,6 +522,13 @@ private let VK_I: CGKeyCode = 0x22
     private var reminderKeyDownAt: CFAbsoluteTime?
     private var reminderHoldFired = false
 
+    /// Before 9:00 or from 20:00 on, local time: ⌘⌃C then takes the screen
+    /// (and the selection) even with the mouse connected.
+    static func isOutsideWorkingHours(_ date: Date = Date()) -> Bool {
+        let hour = Calendar.current.component(.hour, from: date)
+        return hour < 9 || hour >= 20
+    }
+
     /// Walkie Talkie is recording a prompt: `~/.walkie-talkie/prompting` names a
     /// live pid. Its ⌃P is the shutter then (2026-10-20).
     static func walkieIsPrompting() -> Bool {
@@ -1378,9 +1385,13 @@ private let VK_I: CGKeyCode = 0x22
         // thing, while the app he selected in is still the focused one, and
         // written with the picture in one pasteboard item: ⌘V pastes the text,
         // Claude Code's ⌃V the image.
+        //
+        // **Outside 9:00–20:00 the shot is taken too, mouse or not** (Victor,
+        // 2026-12-05): evenings and early mornings are not training hours, so
+        // the clipboard is not guarding anything a class is waiting to paste.
         if keyCode == VK_C && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                if !ExternalMouse.isConnected() {
+                if !ExternalMouse.isConnected() || Self.isOutsideWorkingHours() {
                     ScreenshotManager.takeScreenshot(alsoText: SelectionReader.focusedSelection())
                 }
                 self?.onClaudeWorkspaceHotkey?()
