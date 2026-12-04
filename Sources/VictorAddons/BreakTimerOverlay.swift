@@ -118,6 +118,12 @@ final class BreakTimerController {
         return running.remaining
     }
 
+    /// ☕ Seconds left of a real break that is **paused** (the tablet's `☕ 04:15 ⏸`); nil otherwise.
+    var tabletPausedSecondsLeft: Int? {
+        guard let running = runningBreak, running.paused else { return nil }
+        return running.remaining
+    }
+
     /// What a landing ☕ "−1" does to the countdown on screen right now.
     var coffeeMinute: BreakTimerModel.CoffeeMinute {
         BreakTimerModel.coffeeMinute(title: titleText, remaining: remaining)

@@ -699,6 +699,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             // 🔔 The tablet rings when the break runs out while this Mac is
             // locked — Victor walked out; unlocked means he is at the laptop.
             let bell = BreakTimerModel.tabletBellField(secondsLeft: self?.breakTimer.tabletBellSecondsLeft)
+                // ☕ …and the tablet's chip shows the same time where the 🧠 was; paused, it stands still.
+                + BreakTimerModel.tabletPausedField(secondsLeft: self?.breakTimer.tabletPausedSecondsLeft)
             // 🧠 The room's battery, for the tablet's chip: ⚠️ in the last 10 min, ☠️ once dead.
             let brain = self?.brainBattery?.pingField ?? ""
             return ",\"macTimeMs\":\(macMs),\"macTz\":\"\(macTz)\",\"macLanIps\":[\(macLanIps)]\(phone)\(locked)\(ending)\(power)\(voice)\(bell)\(brain)"
@@ -1871,6 +1873,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // screen PowerPoint fills (Presenter View hides the menu bar).
         let breakTimeMirror = BreakTimeMirror(breakState: { [weak self] in self?.breakTimer.runningBreak })
         breakTimeMirror.onBreakTick = { [weak brainBattery] b in brainBattery?.setBreak(b) }
+        // ⏸/▶ and ⏹ in the slot's menu: the watch's own two buttons. The slot is
+        // told at once rather than on the mirror's next 1 s tick.
+        let tellSlot = { [weak self, weak brainBattery] in
+            brainBattery?.setBreak(self?.breakTimer.runningBreak.map { (remaining: $0.remaining, paused: $0.paused) })
+        }
+        brainBattery.onBreakTogglePause = { [weak self] in
+            self?.breakTimer.togglePause()
+            tellSlot()
+        }
+        brainBattery.onBreakStop = { [weak self] in
+            self?.breakTimer.close()
+            tellSlot()
+        }
+        // /test/break/slot[?click=pause|stop] — already on main (the route switch).
+        tabletServer?.onTestBreakSlot = { [weak brainBattery] click in
+            guard let brainBattery else { return "{\"error\":\"slot unavailable\"}" }
+            if let click, !brainBattery.clickBreakRowForTest(click) {
+                return "{\"error\":\"no break, or unknown row\"}"
+            }
+            return brainBattery.breakSlotJSON
+        }
         breakTimeMirror.start()
         self.breakTimeMirror = breakTimeMirror
 

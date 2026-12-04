@@ -76,6 +76,8 @@ case testTerminalFont
         /// Read-only snapshot of what the Break overlay is displaying (test hook).
         case testBreakState
         case testBreakPhone
+        /// ☕ The break badge in the 🧠 menu-bar slot + its ⏸/⏹ rows; `click` runs one (test hook).
+        case testBreakSlot(click: String?)
         case breakFromPhone(String)
         /// Open the country picker on the Break overlay, optionally pre-filtered (test hook).
         case testBreakPicker(String?)
@@ -354,6 +356,7 @@ case testTerminalFont
     var onTestBreakPause: (() -> String)?
     var onTestBreakState: (() -> String)?
     var onTestBreakPhone: (() -> String)?
+    var onTestBreakSlot: ((String?) -> String)?
     /// 📱 `/break/phone?c=<sealed>`: the phone's +5 over a LAN (`BreakPhoneMirror.take`).
     var onBreakFromPhone: ((String) -> String)?
     var onTestBreakLockNotice: ((Double?) -> String)?
@@ -740,6 +743,9 @@ case testTerminalFont
             case .testBreakPhone:
                 contentType = "application/json"
                 body = self.onTestBreakPhone?() ?? "{\"enabled\":false}"
+            case .testBreakSlot(let click):
+                contentType = "application/json"
+                body = self.onTestBreakSlot?(click) ?? "{\"error\":\"slot unavailable\"}"
             case .breakFromPhone(let sealed):
                 contentType = "application/json"
                 body = self.onBreakFromPhone?(sealed) ?? "{\"ok\":false,\"error\":\"off\"}"
@@ -1206,6 +1212,8 @@ case testTerminalFont
             return .testBreakState
         case "/test/break/phone":
             return .testBreakPhone
+        case "/test/break/slot":
+            return .testBreakSlot(click: queryItems.first(where: { $0.name == "click" })?.value)
         case "/break/phone":
             return .breakFromPhone(queryItems.first(where: { $0.name == "c" })?.value ?? "")
         case "/test/break/picker":

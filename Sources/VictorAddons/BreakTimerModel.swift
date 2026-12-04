@@ -112,6 +112,15 @@ enum BreakTimerModel {
         return ",\"breakLeftS\":\(max(0, secondsLeft))"
     }
 
+    /// ☕ The `/ping` fragment for a **paused** real break (2026-12-04): the frozen
+    /// seconds left, so the tablet's chip shows `☕ 04:15 ⏸` standing still. A key
+    /// of its own, and `breakLeftS` stays absent while paused: that one arms the
+    /// bell, and a paused break must not ring.
+    static func tabletPausedField(secondsLeft: Int?) -> String {
+        guard let secondsLeft else { return "" }
+        return ",\"breakPausedS\":\(max(0, secondsLeft))"
+    }
+
     /// Format remaining seconds as `MM:SS`. Minutes are NOT capped at 59 — one
     /// hour shows `60:00` to keep the two-group "watch" look. Negative values
     /// clamp to `00:00`.

@@ -226,6 +226,12 @@ final class BreakTimerModelTests: XCTestCase {
         XCTAssertEqual(BreakTimerModel.tabletBellField(secondsLeft: 412), ",\"breakLeftS\":412")
     }
 
+    func testAPausedBreakSendsItsFrozenTimeUnderItsOwnKey() {
+        // Not `breakLeftS`: that one arms the tablet's bell.
+        XCTAssertEqual(BreakTimerModel.tabletPausedField(secondsLeft: 255), ",\"breakPausedS\":255")
+        XCTAssertEqual(BreakTimerModel.tabletPausedField(secondsLeft: nil), "")
+    }
+
     func testTheGongsKeepReportingZero() {
         // Dropping the key at zero would race the tablet's own countdown.
         XCTAssertEqual(BreakTimerModel.tabletBellField(secondsLeft: 0), ",\"breakLeftS\":0")

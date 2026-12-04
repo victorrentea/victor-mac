@@ -273,6 +273,53 @@ enum BrainBatteryIcon {
     }
 }
 
+/// ☕ The break in the 🧠 slot: the cup and the time left, red (the watch's colour),
+/// **inside one thin rounded frame** (2026-12-04) — a badge, so it reads as one
+/// thing and never as the unframed white `☕ 9:42`, the countdown *to* the break.
+/// An image, not a title: a status item's title cannot carry a border. Red on
+/// both a dark and a light menu bar; `systemRed` resolves when the bar draws it.
+enum BreakSlotIcon {
+    static let height: CGFloat = 20
+    static let padding: CGFloat = 6
+
+    static func text(_ title: String) -> NSAttributedString {
+        NSAttributedString(string: title, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold),
+            .foregroundColor: NSColor.systemRed,
+        ])
+    }
+
+    static func size(title: String) -> NSSize {
+        NSSize(width: ceil(text(title).size().width) + 2 * padding, height: height)
+    }
+
+    static func image(title: String) -> NSImage {
+        let image = NSImage(size: size(title: title), flipped: false) { rect in
+            draw(title: title, in: rect)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Break: " + title
+        return image
+    }
+
+    static func draw(title: String, in rect: NSRect) {
+        let frame = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+        NSColor.systemRed.withAlphaComponent(0.9).setStroke()
+        frame.lineWidth = 1
+        frame.stroke()
+        let s = text(title)
+        let ts = s.size()
+        s.draw(at: NSPoint(x: rect.midX - ts.width / 2, y: rect.midY - ts.height / 2))
+    }
+}
+
+/// The two ☕ rows at the top of the slot's menu during a break.
+enum BreakSlotMenu {
+    static let stopTitle = "Stop the break"
+    static func pauseTitle(paused: Bool) -> String { paused ? "Resume the break" : "Pause the break" }
+}
+
 /// 🧠 **Brain battery** (2026-11-12) — its own menu bar item beside 💬, so the
 /// room's remaining attention is read at a glance, never behind a click.
 ///
@@ -322,14 +369,35 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// it since 2026-12-04: *"vreau să-mi arăți și aici countdown"*). In **red**,
     /// the watch's colour, so it never reads as `☕ 9:42` in white — the countdown
     /// TO the break. Shown even with the battery ticked off, like that countdown.
+    /// **Inside a thin rounded frame** since 2026-12-04 (`BreakSlotIcon`; Victor:
+    /// *"înconjurat într-un chenar subțire rotunjit, atât simbolul de cafea, cât și
+    /// timpul rămas"*), and the slot's menu opens with ⏸ Pause / ▶ Resume and
+    /// ⏹ Stop (`pauseRow`, `stopRow`) — the watch's own two buttons, reachable
+    /// when the watch is on the projector and the hand is on the menu bar.
     private var breakTitle: String?
+    private var breakPaused = false
     private var breakActive: Bool { breakTitle != nil }
+    private let pauseRow = NSMenuItem(title: BreakSlotMenu.pauseTitle(paused: false), action: nil, keyEquivalent: "")
+    private let stopRow = NSMenuItem(title: BreakSlotMenu.stopTitle, action: nil, keyEquivalent: "")
+    private let breakControlsSeparator = NSMenuItem.separator()
+    /// Set by `AppDelegate`: ⏸/▶ and ⏹ on the running break (`BreakTimerController`).
+    var onBreakTogglePause: (() -> Void)?
+    var onBreakStop: (() -> Void)?
     /// ☕ The big hover card while the countdown owns the slot; 🧠 the 1.5× tooltip otherwise.
     private lazy var hoverTip = UntilBreakHoverTip(button: { [weak self] in self?.statusItem?.button })
 
     init(breakEndedAt: @escaping () -> Date?) {
         self.breakEndedAt = breakEndedAt
         super.init()
+        // ☕ Only while a break is on (`syncBreakRows`): pause/resume it, stop it.
+        pauseRow.target = self
+        pauseRow.action = #selector(breakPauseClicked)
+        stopRow.target = self
+        stopRow.action = #selector(breakStopClicked)
+        for row in [pauseRow, stopRow, breakControlsSeparator] {
+            row.isHidden = true
+            menu.addItem(row)
+        }
         for row in statusRows {
             row.isEnabled = false          // grey: information, not an action
             menu.addItem(row)
@@ -372,6 +440,8 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         guard title != breakTitle else { return }
         let modeChanged = (title == nil) != (breakTitle == nil)
         breakTitle = title
+        breakPaused = b?.paused ?? false
+        syncBreakRows()
         if modeChanged { syncItem() } else { draw() }
     }
 
@@ -414,6 +484,40 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }
+
+    /// The ☕ rows exist only during a break; the first one says what a click does *now*.
+    private func syncBreakRows() {
+        for row in [pauseRow, stopRow, breakControlsSeparator] { row.isHidden = !breakActive }
+        pauseRow.title = BreakSlotMenu.pauseTitle(paused: breakPaused)
+        pauseRow.image = NSImage(systemSymbolName: breakPaused ? "play.fill" : "pause.fill",
+                                 accessibilityDescription: nil)
+        stopRow.image = NSImage(systemSymbolName: "stop.fill", accessibilityDescription: nil)
+    }
+
+    @objc private func breakPauseClicked() { onBreakTogglePause?() }
+    @objc private func breakStopClicked() { onBreakStop?() }
+
+    /// `/test/state`-style snapshot of the ☕ slot, so the frame and the rows can be
+    /// checked from a script (`GET /test/break/slot`).
+    var breakSlotJSON: String {
+        let size = statusItem?.button?.image?.size ?? .zero
+        return "{\"break\":\(breakActive),\"title\":\"\(breakTitle ?? "")\",\"paused\":\(breakPaused)," +
+            "\"framed\":\(breakActive && statusItem?.button?.image != nil)," +
+            "\"imageW\":\(Int(size.width)),\"imageH\":\(Int(size.height))," +
+            "\"pauseRow\":\"\(pauseRow.isHidden ? "" : pauseRow.title)\"," +
+            "\"stopRow\":\"\(stopRow.isHidden ? "" : stopRow.title)\"}"
+    }
+
+    /// `GET /test/break/slot?click=pause|stop`: the row's own action, as a click would run it.
+    func clickBreakRowForTest(_ which: String) -> Bool {
+        guard breakActive else { return false }
+        switch which {
+        case "pause": breakPauseClicked()
+        case "stop": breakStopClicked()
+        default: return false
+        }
+        return true
+    }
 
     /// Before the menu is drawn: borrow the ☕️ Break submenu for `breakRow`.
     func menuNeedsUpdate(_ menu: NSMenu) { lendBreakSubmenu?(breakRow) }
@@ -464,11 +568,8 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         }
         item.menu = menu
         if let breakTitle {
-            item.button?.image = nil
-            item.button?.attributedTitle = NSAttributedString(string: breakTitle, attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold),
-                .foregroundColor: NSColor.systemRed,
-            ])
+            item.button?.title = ""
+            item.button?.image = BreakSlotIcon.image(title: breakTitle)
             item.button?.toolTip = nil
             hoverTip.update(lines: ["Break — the battery refills when it ends"])
             return
