@@ -267,7 +267,7 @@ final class BannerBlinkTests: XCTestCase {
 final class MicOverlayTests: XCTestCase {
     /// No column beside the mic any more: the state is its colour (2026-11-25).
     func testTheIconIsJustTheMic() {
-        for overlay in [MicOverlay.none, .idle, .recording, .pause(lit: true), .pause(lit: false)] {
+        for overlay in [MicOverlay.none, .idle(lit: true), .idle(lit: false), .recording, .pause(lit: true), .pause(lit: false)] {
             XCTAssertEqual(MicOverlay.canvas(overlay), NSSize(width: 18, height: 18))
         }
     }
@@ -289,11 +289,22 @@ final class MicOverlayTests: XCTestCase {
     func testTheMicTakesTheStateColour() {
         XCTAssertEqual(MicOverlay.ink(.none, dark: true), .white)
         XCTAssertEqual(MicOverlay.ink(.none, dark: false), .black)
-        XCTAssertEqual(MicOverlay.ink(.idle, dark: true), .systemGray)
-        XCTAssertEqual(MicOverlay.ink(.idle, dark: false), .systemGray)
+        XCTAssertEqual(MicOverlay.ink(.idle(lit: false), dark: true), .white)
+        XCTAssertEqual(MicOverlay.ink(.idle(lit: false), dark: false), .black)
         XCTAssertEqual(MicOverlay.ink(.recording, dark: true), .systemOrange)
         XCTAssertEqual(MicOverlay.ink(.pause(lit: true), dark: true), .systemRed)
         XCTAssertEqual(MicOverlay.ink(.pause(lit: false), dark: true), .white, "the dark half of the blink")
+    }
+
+    /// No words for a while: the bar's ink, blinking to the grey an inactive screen's menu
+    /// bar gives every icon — the same ink at 0.6, measured (2026-12-05).
+    func testTheIdleMicBlinksToTheInactiveScreenGrey() {
+        XCTAssertEqual(MicOverlay.opacity(.idle(lit: false)), 0.6)
+        XCTAssertEqual(MicOverlay.opacity(.idle(lit: true)), 1)
+        for overlay in [MicOverlay.none, .recording, .pause(lit: true), .pause(lit: false)] {
+            XCTAssertEqual(MicOverlay.opacity(overlay), 1)
+        }
+        XCTAssertFalse(MicOverlay.tints(.idle(lit: false)), "an emoji fallback keeps its colours, only fainter")
     }
 }
 

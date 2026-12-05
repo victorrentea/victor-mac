@@ -8,7 +8,7 @@ bar's ink, still with the 🟢/🟥 training-assistant badge and the 🟥 memory
 draw — the microphone and whether Whisper hears it — is **🎙️ `MicStatusItem`**, always on the
 bar just left of the V: the roster mic's line drawing (the built-in is SF `laptopcomputer` since 2026-11-25, not the apple — **monochrome**, 16 pt medium, up to 22 pt wide: a one-colour palette also paints the symbol's fill layer and it read as a white slab) (Whisper's source while it runs, else the
 pick, else the system default input mapped onto `MicRoster`), with the state as a corner mark —
-🟥/🟦 blinking = stopped on AC, a grey mic = transcribing but no words for a while (was a 🤐 badge until 2026-12-05), a slowly blinking 🟥 (1.2 s) = listening or off on battery, a steady 🟠 = recording on battery (both in a 13 pt column *beside* the mic, not over it; the emoji replaced the green ⏸ bars and the red zig-zag on 2026-11-25 — *"tot lat și el"*), nothing =
+🟥/🟦 blinking = stopped on AC, a mic blinking slowly (2 s) between the bar ink and grey = transcribing but no words for 3 min (was a 🤐 badge until 2026-12-05; the grey is the ink at 0.6, what an inactive screen's bar gives every icon), a slowly blinking 🟥 (1.2 s) = listening or off on battery, a steady 🟠 = recording on battery (both in a 13 pt column *beside* the mic, not over it; the emoji replaced the green ⏸ bars and the red zig-zag on 2026-11-25 — *"tot lat și el"*), nothing =
 transcribing. A CoreAudio listener redraws it when the default input changes.
 
 **2026-11-20 — every voice row moved under 🎙️** (Victor: *"transcribing, summary, fact check,

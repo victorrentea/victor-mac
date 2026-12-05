@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 5, 00:47"
+    static let BUILD_TIME = "Dec 5, 22:21"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -65,6 +65,9 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// The stopped mic's slow red blink (`MicOverlay.pause`).
     private var pauseBlinkTimer: Timer?
     private var pauseBlinkLit = true
+    /// The stale mic's slow grey ⇄ ink blink (`MicOverlay.idle`).
+    private var idleBlinkTimer: Timer?
+    private var idleBlinkLit = true
     /// 🟥 Memory pressure — see `MemoryPressurePolicy`. Kept next to the stop
     /// blink because they share the menu bar icon and must not fight over it:
     /// the red plate is drawn *behind* whatever icon the transcription state
@@ -1533,9 +1536,10 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         if isRecordingOnBattery || isListeningOnBattery { mark = nil; overlay = .recording }
         else if !isTranscribing && isTranscriptionPausedByBattery { mark = nil; overlay = .pause(lit: pauseBlinkLit) }
         else if !isTranscribing { mark = stopBlinkAlt ? "🟦" : "🟥" }
-        else if isTranscriptionStale { mark = nil; overlay = .idle }
+        else if isTranscriptionStale { mark = nil; overlay = .idle(lit: idleBlinkLit) }
         else { mark = nil }
         updatePauseBlink(overlay)
+        updateIdleBlink(overlay)
         micStatusItem.setImage(makeMicIcon(glyph, badge: mark, overlay: overlay)
                                ?? makeEmojiIcon(glyph, badge: mark, overlay: overlay)
                                ?? makeMicIcon("🎙️", badge: mark, overlay: overlay))
@@ -1564,6 +1568,23 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         pauseBlinkTimer = timer
+    }
+
+    /// The stale mic blinks **slower still** (2026-12-05): 2 s in the bar's ink, 2 s grey —
+    /// "nobody is talking" should only stir, never call for attention.
+    private func updateIdleBlink(_ overlay: MicOverlay) {
+        guard case .idle = overlay else {
+            idleBlinkTimer?.invalidate(); idleBlinkTimer = nil; idleBlinkLit = true
+            return
+        }
+        guard idleBlinkTimer == nil else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.idleBlinkLit.toggle()
+            self.refreshMicItem()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        idleBlinkTimer = timer
     }
 
     private func shownMicGlyph() -> String {
@@ -1785,12 +1806,17 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         let strSize = str.size(withAttributes: attrs)
         let origin = NSPoint(x: (size.width - strSize.width) / 2,
                              y: (size.height - strSize.height) / 2)
+        let cg = NSGraphicsContext.current?.cgContext
+        cg?.setAlpha(MicOverlay.opacity(overlay))
+        cg?.beginTransparencyLayer(auxiliaryInfo: nil)
         str.draw(at: origin, withAttributes: attrs)
         if MicOverlay.tints(overlay) {
             // A colour emoji cannot take the state's colour any other way: flatten it.
             MicOverlay.ink(overlay, dark: isBarDark).set()
             NSRect(origin: .zero, size: size).fill(using: .sourceAtop)
         }
+        cg?.endTransparencyLayer()
+        cg?.setAlpha(1)
         if let badge = badge, !badge.isEmpty {
             drawBadge(badge, canvas: size)
         }
@@ -1852,8 +1878,10 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         let size = NSSize(width: micWidth, height: 18)
         let composite = NSImage(size: MicOverlay.canvas(overlay, micWidth: micWidth))
         composite.lockFocus()
+        // The grey half of `idle` is the same ink, see-through (`MicOverlay.idleOpacity`).
         symbol.draw(in: NSRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
-                               width: drawn.width, height: drawn.height))
+                               width: drawn.width, height: drawn.height),
+                    from: .zero, operation: .sourceOver, fraction: MicOverlay.opacity(overlay))
         if let badge = badge, !badge.isEmpty {
             drawBadge(badge, canvas: size)
         }
