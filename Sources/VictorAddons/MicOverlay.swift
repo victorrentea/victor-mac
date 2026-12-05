@@ -10,8 +10,12 @@ import AppKit
 /// - `recording`: 🟠 recording or listening for voice — orange, steady.
 /// - `pause`: 🟥 stopped — red that blinks slowly; `lit: false` is the dark half of the
 ///   beat, drawn in the bar's ink.
+/// - `idle`: transcribing, but no words for a while — grey (2026-12-05, Victor: *"în cazul
+///   în care nu vorbesc o perioadă, fă iconița gri, nu albă … în loc să pui fața aceea"*).
+///   Replaces the 🤐 badge, which looked like an alarm for what is usually just quiet.
 enum MicOverlay: Equatable {
     case none
+    case idle
     case recording
     case pause(lit: Bool)
 
@@ -27,6 +31,7 @@ enum MicOverlay: Equatable {
     static func ink(_ overlay: MicOverlay, dark: Bool) -> NSColor {
         switch overlay {
         case .none, .pause(lit: false): return dark ? .white : .black
+        case .idle: return .systemGray
         case .recording: return .systemOrange
         case .pause(lit: true): return .systemRed
         }

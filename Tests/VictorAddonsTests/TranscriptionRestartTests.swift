@@ -267,7 +267,7 @@ final class BannerBlinkTests: XCTestCase {
 final class MicOverlayTests: XCTestCase {
     /// No column beside the mic any more: the state is its colour (2026-11-25).
     func testTheIconIsJustTheMic() {
-        for overlay in [MicOverlay.none, .recording, .pause(lit: true), .pause(lit: false)] {
+        for overlay in [MicOverlay.none, .idle, .recording, .pause(lit: true), .pause(lit: false)] {
             XCTAssertEqual(MicOverlay.canvas(overlay), NSSize(width: 18, height: 18))
         }
     }
@@ -289,6 +289,8 @@ final class MicOverlayTests: XCTestCase {
     func testTheMicTakesTheStateColour() {
         XCTAssertEqual(MicOverlay.ink(.none, dark: true), .white)
         XCTAssertEqual(MicOverlay.ink(.none, dark: false), .black)
+        XCTAssertEqual(MicOverlay.ink(.idle, dark: true), .systemGray)
+        XCTAssertEqual(MicOverlay.ink(.idle, dark: false), .systemGray)
         XCTAssertEqual(MicOverlay.ink(.recording, dark: true), .systemOrange)
         XCTAssertEqual(MicOverlay.ink(.pause(lit: true), dark: true), .systemRed)
         XCTAssertEqual(MicOverlay.ink(.pause(lit: false), dark: true), .white, "the dark half of the blink")

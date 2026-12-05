@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 5, 00:07"
+    static let BUILD_TIME = "Dec 5, 00:47"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -1533,7 +1533,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         if isRecordingOnBattery || isListeningOnBattery { mark = nil; overlay = .recording }
         else if !isTranscribing && isTranscriptionPausedByBattery { mark = nil; overlay = .pause(lit: pauseBlinkLit) }
         else if !isTranscribing { mark = stopBlinkAlt ? "🟦" : "🟥" }
-        else if isTranscriptionStale { mark = "🤐" }
+        else if isTranscriptionStale { mark = nil; overlay = .idle }
         else { mark = nil }
         updatePauseBlink(overlay)
         micStatusItem.setImage(makeMicIcon(glyph, badge: mark, overlay: overlay)
