@@ -499,7 +499,7 @@ run_claude() {
   env -u ANTHROPIC_API_KEY "$CLAUDE" -p "$(cat "$PROMPT_FILE")" \
     --model opus --dangerously-skip-permissions \
     "$@" \
-    2>&1 | tee "$REPLY_FILE"
+    2> >(tee -a "$WORK/claude.stderr" >&2) | tee "$REPLY_FILE"
   STATUS="${PIPESTATUS[0]}"
   stop_heartbeat
 }
@@ -694,6 +694,12 @@ fi
 if [ ! -s "$REPLY_FILE" ]; then
   printf 'Flux ran but produced no output (claude exit status %s). See %s\n' \
     "$STATUS" "$LOG" > "$REPLY_FILE"
+  # stderr stays out of a real reply (the sign-in expiry warning landed on top
+  # of every mail), but when nothing came out it is the explanation.
+  if [ -s "$WORK/claude.stderr" ]; then
+    printf '\nclaude stderr:\n' >> "$REPLY_FILE"
+    tail -c 4000 "$WORK/claude.stderr" >> "$REPLY_FILE"
+  fi
 fi
 # Cap the body so a runaway transcript can't produce a monstrous email.
 head -c 100000 "$REPLY_FILE" > "$REPLY_FILE.capped" && mv "$REPLY_FILE.capped" "$REPLY_FILE"
