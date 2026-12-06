@@ -275,7 +275,8 @@ enum VolumeKeyPolicy {
 /// The 200 × 200 rounded square of macOS 10.x–15 (speaker glyph and 16 blocks, 140 pt
 /// above the bottom edge), dressed in the Liquid Glass of macOS 26: the material of
 /// ⌘⇥ and of the system's brightness HUD (Victor, 2026-12-06: *"în același stil ca
-/// cmd-tab… e cumva cu glass pe sub"*). Before Tahoe, the old dark frosted glass.
+/// cmd-tab… e cumva cu glass pe sub"*), tuned against that HUD itself. Before Tahoe,
+/// the old dark frosted glass.
 final class VolumeHUDPanel: NSPanel {
 
     private static let side: CGFloat = 200
@@ -298,8 +299,8 @@ final class VolumeHUDPanel: NSPanel {
         let content = NSView(frame: frame)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: frame)
-            // .clear: the see-through glass of the system HUDs; .regular came out an opaque grey.
             glass.style = .clear
+            Self.dressLikeSystemHUD(glass)
             glass.cornerRadius = Self.radius
             glass.contentView = content
             contentView = glass
@@ -335,6 +336,22 @@ final class VolumeHUDPanel: NSPanel {
 
         blocks.frame = NSRect(x: 20, y: 36, width: Self.side - 40, height: 8)
         content.addSubview(blocks)
+    }
+
+    /// The glass of the system brightness HUD, matched on the same striped backdrop
+    /// (2026-12-06): neither public style comes close, both blur the background into a
+    /// smear. Private variant 6 has its light blur and the lensing at the rim, but lifts
+    /// the blacks to mid grey; a solid grey tint sets that floor (its alpha is ignored),
+    /// and white 0.28 gives what the system HUD gives: blacks 30 → 34, whites 255 → 206.
+    /// The variant is private, so it is set only while AppKit still answers to it.
+    @available(macOS 26.0, *)
+    private static func dressLikeSystemHUD(_ glass: NSGlassEffectView) {
+        guard glass.responds(to: NSSelectorFromString("set_variant:")) else { return }
+        glass.setValue(6, forKey: "_variant")
+        glass.tintColor = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(white: 0.28, alpha: 1) : NSColor(white: 0.96, alpha: 1)
+        }
     }
 
     /// Centre of the glyph's box: the middle of the area above the blocks.
