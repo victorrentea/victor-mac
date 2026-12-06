@@ -272,11 +272,15 @@ enum VolumeKeyPolicy {
     }
 }
 
-/// The 200 × 200 rounded square of macOS 10.x–15: speaker glyph and 16 blocks,
-/// on dark frosted glass, 140 pt above the bottom edge.
+/// The 200 × 200 rounded square of macOS 10.x–15 (speaker glyph and 16 blocks, 140 pt
+/// above the bottom edge), dressed in the Liquid Glass of macOS 26: the material of
+/// ⌘⇥ and of the system's brightness HUD (Victor, 2026-12-06: *"în același stil ca
+/// cmd-tab… e cumva cu glass pe sub"*). Before Tahoe, the old dark frosted glass.
 final class VolumeHUDPanel: NSPanel {
 
     private static let side: CGFloat = 200
+    /// Tahoe's rounder corners, as on the ⌘⇥ switcher.
+    private static let radius: CGFloat = 32
     private let icon = NSImageView()
     private let blocks = VolumeBlocksView()
 
@@ -285,21 +289,34 @@ final class VolumeHUDPanel: NSPanel {
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
         ignoresMouseEvents = true
         // Above a full-screen PowerPoint slide show, like the original.
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle, .transient]
 
-        let glass = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
-        glass.material = .hudWindow
-        glass.appearance = NSAppearance(named: .vibrantDark)
-        glass.blendingMode = .behindWindow
-        glass.state = .active
-        glass.wantsLayer = true
-        glass.layer?.cornerRadius = 18
-        glass.layer?.masksToBounds = true
-        contentView = glass
+        let frame = NSRect(x: 0, y: 0, width: Self.side, height: Self.side)
+        let content = NSView(frame: frame)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: frame)
+            glass.style = .regular
+            glass.cornerRadius = Self.radius
+            glass.contentView = content
+            contentView = glass
+            // Glass floats on a soft shadow, as the system's own HUDs do.
+            hasShadow = true
+        } else {
+            let glass = NSVisualEffectView(frame: frame)
+            glass.material = .hudWindow
+            glass.appearance = NSAppearance(named: .vibrantDark)
+            glass.blendingMode = .behindWindow
+            glass.state = .active
+            glass.wantsLayer = true
+            glass.layer?.cornerRadius = 18
+            glass.layer?.masksToBounds = true
+            glass.addSubview(content)
+            contentView = glass
+            hasShadow = false
+        }
 
         // The speaker stays put and keeps one size whatever the level (Victor,
         // 2026-11-03): every glyph is drawn at its natural size (no scaling) on
@@ -311,11 +328,12 @@ final class VolumeHUDPanel: NSPanel {
                             y: (Self.iconCentreY - c.size.height / 2).rounded(),
                             width: c.size.width, height: c.size.height)
         icon.imageScaling = .scaleNone
-        icon.contentTintColor = NSColor.white.withAlphaComponent(0.8)
-        glass.addSubview(icon)
+        // Label colours follow the glass: white on dark, black on light, like ⌘⇥.
+        icon.contentTintColor = .labelColor
+        content.addSubview(icon)
 
         blocks.frame = NSRect(x: 20, y: 36, width: Self.side - 40, height: 8)
-        glass.addSubview(blocks)
+        content.addSubview(blocks)
     }
 
     /// Centre of the glyph's box: the middle of the area above the blocks.
@@ -376,13 +394,14 @@ final class VolumeBlocksView: NSView {
         let w = (bounds.width - gap * CGFloat(n - 1)) / CGFloat(n)
         for i in 0..<n {
             let r = NSRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: bounds.height)
-            NSColor.white.withAlphaComponent(0.2).setFill()
-            r.fill()
+            NSColor.tertiaryLabelColor.setFill()
+            NSBezierPath(roundedRect: r, xRadius: 1.5, yRadius: 1.5).fill()
             let lit = min(1, max(0, level * CGFloat(n) - CGFloat(i)))
             let quarters = (lit * 4).rounded() / 4
             guard quarters > 0 else { continue }
-            NSColor.white.withAlphaComponent(0.85).setFill()
-            NSRect(x: r.minX, y: r.minY, width: w * quarters, height: r.height).fill()
+            NSColor.labelColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: r.minX, y: r.minY, width: w * quarters, height: r.height),
+                         xRadius: 1.5, yRadius: 1.5).fill()
         }
     }
 }
