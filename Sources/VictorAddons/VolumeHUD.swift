@@ -298,7 +298,8 @@ final class VolumeHUDPanel: NSPanel {
         let content = NSView(frame: frame)
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: frame)
-            glass.style = .regular
+            // .clear: the see-through glass of the system HUDs; .regular came out an opaque grey.
+            glass.style = .clear
             glass.cornerRadius = Self.radius
             glass.contentView = content
             contentView = glass
