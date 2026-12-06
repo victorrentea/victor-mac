@@ -37,11 +37,18 @@ enum ScreenshotManager {
     /// still uses it for the notes file.
     static var sessionFolder: URL?
 
-    /// `alsoText`: a string that goes on the clipboard **in the same write** as
-    /// the picture (⌘⌃C's selection) — one pasteboard item with both types, so
-    /// ⌘V in a terminal pastes the text and Claude Code's ⌃V the image.
+    /// `thenText`: ⌘⌃C's selection, put on the clipboard **after** the picture,
+    /// as a second copy (Victor, 2026-12-06: *„captura ecranului … urmată în
+    /// clipboard de orice text aș fi avut selectat"*). One combined write showed
+    /// up in the ⌘⇧V history as the text alone — the history keeps one kind per
+    /// clip, text first — so the picture was nowhere to be found again. Now the
+    /// picture goes on alone, the poller is made to take it into the history at
+    /// once (`ClipboardStackManager.captureNow`), and only then the text: two
+    /// clips, the screen just under the words. The second write still carries
+    /// the picture beside the text, so ⌘V pastes the text and Claude Code's ⌃V
+    /// the image, as before.
     @discardableResult
-    static func takeScreenshot(alsoText: String? = nil) -> URL? {
+    static func takeScreenshot(thenText: String? = nil) -> URL? {
         let target = activeDisplay()
         let display = target.number
         // Read the cursor BEFORE the shutter: it is what `-C` draws into the
@@ -78,7 +85,13 @@ enum ScreenshotManager {
         }
 
         if saved {
-            copyToClipboard(filepath, alsoText: alsoText)
+            if let image = clipboardImage(filepath) {
+                writeToClipboard(image)
+                if let thenText, !thenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ClipboardStackManager.shared.captureNow()
+                    writeToClipboard(image, text: thenText)
+                }
+            }
             overlayInfo("📸 \(filename) (display \(display)) → clipboard + \(screenshotsDir.path)")
         } else {
             overlayInfo("⚠️ Screenshot failed (display \(display))")
@@ -221,7 +234,7 @@ enum ScreenshotManager {
             let rect = selection.rect
             DispatchQueue.main.async { ScreenCaptureFlash.echo(picture, over: rect) }
         }
-        copyToClipboard(filepath)
+        if let image = clipboardImage(filepath) { writeToClipboard(image) }
         overlayInfo("✂️ \(filename) → clipboard + \(screenshotsDir.path)")
 
         DispatchQueue.global(qos: .background).async { prune() }
@@ -292,18 +305,20 @@ enum ScreenshotManager {
     }
 
     /// PNG *and* TIFF on the pasteboard: the clip-stack poller and most native
-    /// apps read TIFF, CLIs (Claude Code, Copilot) read PNG. Decoding happens
+    /// apps read TIFF, CLIs (Claude Code, Copilot) read PNG. Decoded once, and
     /// outside the gate — only the pasteboard writes belong inside it.
-    private static func copyToClipboard(_ file: URL, alsoText: String? = nil) {
+    private static func clipboardImage(_ file: URL) -> (png: Data?, tiff: Data?)? {
         guard let data = try? Data(contentsOf: file),
-              let rep = NSBitmapImageRep(data: data) else { return }
-        let png = rep.representation(using: .png, properties: [:])
-        let tiff = rep.tiffRepresentation
+              let rep = NSBitmapImageRep(data: data) else { return nil }
+        return (rep.representation(using: .png, properties: [:]), rep.tiffRepresentation)
+    }
+
+    private static func writeToClipboard(_ image: (png: Data?, tiff: Data?), text: String? = nil) {
         PasteboardGate.sync { pb in
             pb.clearContents()
-            if let png { pb.setData(png, forType: .png) }
-            if let tiff { pb.setData(tiff, forType: .tiff) }
-            if let alsoText { pb.setString(alsoText, forType: .string) }
+            if let png = image.png { pb.setData(png, forType: .png) }
+            if let tiff = image.tiff { pb.setData(tiff, forType: .tiff) }
+            if let text { pb.setString(text, forType: .string) }
         }
     }
 

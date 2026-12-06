@@ -41,6 +41,14 @@ final class ClipboardStackManager {
     private let popDelay: TimeInterval = 0.35
     private let stackDir = URL(fileURLWithPath: "/tmp/victor-clip-stack")
 
+    /// Take whatever is on the pasteboard now, without waiting for the next
+    /// tick. ⌘⌃C calls it between its two writes, so the screenshot enters the
+    /// ⌘⇧V history before the selected text replaces it — a 300 ms tick could
+    /// fall after both and see only the text. Not from `queue` itself.
+    func captureNow() {
+        queue.sync { poll() }
+    }
+
     func start() {
         queue.async { [weak self] in
             guard let self else { return }

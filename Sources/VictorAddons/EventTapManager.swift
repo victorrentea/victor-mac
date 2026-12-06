@@ -1380,19 +1380,20 @@ private let VK_I: CGKeyCode = 0x22
         // not in it — which delays the window by the capture, a fraction of
         // what `claude` itself takes to start. F8 stays as it was.
         //
-        // **Any selected text rides along** (Victor, 2026-12-03): read through
-        // Accessibility (`SelectionReader`, no ⌘C — the ⌘⌃ are still held) first
-        // thing, while the app he selected in is still the focused one, and
-        // written with the picture in one pasteboard item: ⌘V pastes the text,
-        // Claude Code's ⌃V the image.
+        // **Any selected text follows it** (Victor, 2026-12-03, two clips since
+        // 2026-12-06): read through Accessibility (`SelectionReader`, no ⌘C —
+        // the ⌘⌃ are still held) first thing, while the app he selected in is
+        // still the focused one, and copied right after the picture: ⌘V pastes
+        // the text, ⌘⇧V has the screen one row down, Claude Code's ⌃V the image.
         //
         // **Outside 9:00–20:00 the shot is taken too, mouse or not** (Victor,
         // 2026-12-05): evenings and early mornings are not training hours, so
         // the clipboard is not guarding anything a class is waiting to paste.
+        // **On battery too** (2026-12-06): unplugged he is not at the desk either.
         if keyCode == VK_C && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                if !ExternalMouse.isConnected() || Self.isOutsideWorkingHours() {
-                    ScreenshotManager.takeScreenshot(alsoText: SelectionReader.focusedSelection())
+                if !ExternalMouse.isConnected() || Self.isOutsideWorkingHours() || !PowerMonitor.isOnAC() {
+                    ScreenshotManager.takeScreenshot(thenText: SelectionReader.focusedSelection())
                 }
                 self?.onClaudeWorkspaceHotkey?()
             }
