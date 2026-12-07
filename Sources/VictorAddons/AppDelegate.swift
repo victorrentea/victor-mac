@@ -1858,6 +1858,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tartVMIndicator.start()
         self.tartVMIndicator = tartVMIndicator
 
+        // ⏰ Every personal LaunchAgent: a 💬 submenu, ⏰❌ on the bar only while one fails,
+        // dated one-shots retired after they ran.
+        menuBarManager.backgroundJobs.start()
+
         // 🧠 The room's attention, full at the end of each ☕ break, empty 75 min later.
         let brainBattery = BrainBatteryIndicator(breakEndedAt: { [weak self] in self?.menuBarManager.breakEndedAt })
         brainBattery.lendBreakSubmenu = { [weak self] row in self?.menuBarManager.lendBreakSubmenu(to: row) }

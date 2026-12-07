@@ -162,3 +162,31 @@ loc de acest microfon … exact label-ul de aici, de DJI"*). The 🟢 row goes t
 like the others; the bar icon draws the same mask in the bar's ink (`makeMicIcon`, 13 pt tall,
 like the laptop's own drawing), so the DJI no longer shows the SF `music.mic`, kept only as a
 fallback for a missing resource.
+
+## ⏰ Background jobs (2026-12-07)
+
+Victor: *"începe să merite să organizăm cumva aceste joburi de bg regulate. devin multe"*. Thirty
+`ro.victorrentea.*` LaunchAgents had grown across seven folders (`assistant`, `victor-mac`,
+`~/.local/bin`, `~/.asfc-facturi`, `~/.walkie-talkie/scheduled`, `~/tart`, `victor-skills-private`),
+and nothing said when one broke: `whatsapp-keepalive` had been exiting 1 every day — *"WhatsApp
+link DIED after 87 days"* — with no one reading its `.err`.
+
+`BackgroundJobs` (+ the pure `BackgroundJobsPolicy`, unit-tested) treats **`~/Library/LaunchAgents`
+itself as the registry** — no second list to keep in sync with the plists — and reads it together
+with one `launchctl list` every 5 minutes and on every open:
+
+- **💬 → ⏰ Background jobs (N)**, under 🏠 Home Wi-Fi. Three groups: timers · dated one-shots ·
+  daemons (KeepAlive / at login), failing first in each. A row is `✅/⏳/❌/💤/📅 name — schedule`;
+  a click opens the freshest **non-empty** log (`StandardOutPath` / `StandardErrorPath`) in Console,
+  or reveals the plist when there is none. The parent row turns red with `· ❌ N failing`.
+- **⏰❌ N on the menu bar only while something fails** — the 🖥️ VM pattern: an item that exists
+  only when there is something to do, pinned near the clock the first time (notch).
+- **Failing** = last exit ≠ 0 except SIGTERM/SIGKILL/SIGINT (a restart, a `kill`), or a KeepAlive
+  job with no process. An at-login launcher (`start.sh`) exiting 0 is normal.
+- **Dated jobs retire themselves.** launchd has no "run once": `Month`+`Day` in
+  `StartCalendarInterval` fires again next year (`wa-simona-facturi`, due 31 Oct, was waiting for
+  31 Oct 2027). Once **every** date it names has come round since the plist was last written, the
+  last one more than 24 h ago (a Mac asleep at that minute runs it on wake), the job is booted out
+  and its plist moved to `~/.victor-addons/expired-launchagents/` — moved, not deleted.
+- To add a job: drop a `ro.victorrentea.<name>.plist` in `~/Library/LaunchAgents` and bootstrap it;
+  give it a `StandardErrorPath` so the row has something to open.

@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 7, 17:49"
+    static let BUILD_TIME = "Dec 7, 17:50"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -47,6 +47,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// One row per mode, kept so the tick can move without rebuilding the menu.
     /// "Sleep under 20%" — the battery floor's own checkbox, under the modes.
     private(set) var homeAwakeItem: NSMenuItem!
+    /// ⏰ Every `ro.victorrentea.*` LaunchAgent and its health; started by AppDelegate.
+    let backgroundJobs = BackgroundJobs()
     // 🔌 Wired, 📈 Traffic, 🛜 Auto Mobile Hotspot and ⏸ Pause Claude on roaming
     // data moved to Victor Net (`victor-net`, its own menu bar icon) on 2026-10-20.
     private(set) var commandOverlayItem: NSMenuItem!
@@ -649,6 +651,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         menu.addItem(fluxInboxItem)
         menu.addItem(killItem)
         menu.addItem(homeAwakeItem)
+        menu.addItem(backgroundJobs.menuItem)
 
         menu.addItem(extraItem)
 
