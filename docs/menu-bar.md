@@ -156,3 +156,9 @@ DJI's "dji" wordmark (`DjiLogo`, `Resources/mic_dji.png`, an alpha mask inked in
 `NSMenuItem.image`, so the other rows keep their indent; a disabled row greys words and logo by
 hand, since AppKit does not grey an attributed title. `MicRoster.glyph` stays 🎤: it is the
 contract with `whisper_runner.py` and Walkie Talkie, whose own menu still shows the emoji.
+
+**2026-12-07: also the `🟢 Transcribing · 🎤 DJI 80 %` row and the menu bar icon** (Victor: *"în
+loc de acest microfon … exact label-ul de aici, de DJI"*). The 🟢 row goes through `DjiLogo.apply`
+like the others; the bar icon draws the same mask in the bar's ink (`makeMicIcon`, 13 pt tall,
+like the laptop's own drawing), so the DJI no longer shows the SF `music.mic`, kept only as a
+fallback for a missing resource.

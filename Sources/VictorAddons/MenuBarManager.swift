@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 5, 22:21"
+    static let BUILD_TIME = "Dec 7, 17:49"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -1625,6 +1625,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             item.tag = index
             item.state = row.choice == ticked ? .on : .off
             item.toolTip = row.hint
+            DjiLogo.apply(title, to: item)   // `· 🎤 DJI` → the DJI wordmark, as in the mic rows
             menu.addItem(item)
         }
         menu.addItem(.separator())
@@ -1855,16 +1856,22 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         // **The laptop is Victor's own drawing** (2026-11-25): `mic_laptop.png`, an alpha mask
         // (black line art → opaque) inked like the symbols; the SF `laptopcomputer` stays
         // only as a fallback if the resource is missing.
+        // **The DJI is DJI's own wordmark** (2026-12-07, Victor: *"în loc de acest microfon
+        // … exact label-ul de aici, de DJI"*): the `mic_dji.png` mask the menu's rows already
+        // draw (`DjiLogo`), inked here like the laptop; `music.mic` stays only as a fallback.
         let wide = id == "mac"
         let config = NSImage.SymbolConfiguration(pointSize: wide ? 16 : 14, weight: wide ? .medium : .regular)
             .applying(.preferringMonochrome())
-        let custom: NSImage? = wide
-            ? Bundle.module.url(forResource: "mic_laptop", withExtension: "png").flatMap { url in
+        let customMask: (name: String, height: CGFloat)? = wide ? ("mic_laptop", 18)
+            : id == "rx" ? ("mic_dji", 13) : nil
+        let custom: NSImage? = customMask.flatMap { mask in
+            Bundle.module.url(forResource: mask.name, withExtension: "png").flatMap { url in
                 NSImage(contentsOf: url).map { img in
-                    img.size = NSSize(width: 18 * img.size.width / img.size.height, height: 18); return img
+                    img.size = NSSize(width: mask.height * img.size.width / img.size.height, height: mask.height)
+                    return img
                 }
             }
-            : nil
+        }
         guard let raw = custom ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(config) else { return nil }
         // 🟠 / blinking 🟥: the state is the mic's own colour (`MicOverlay`).
