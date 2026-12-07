@@ -163,19 +163,6 @@ enum BrainEnergy {
         }
     }
 
-    /// 🧠 The time item beside the menu bar clock (2026-12-07, Victor: *"timpul rămas
-    /// de creier … în dreapta, lângă ceasul mare, cu aceeași mărime … separat ca
-    /// timp"*): `🧠 47m`, `🧠 1h 15m`, and once empty how long it has been, `🧠 −10m`.
-    static func barTitle(_ state: State) -> String? {
-        switch state {
-        case .idle: return nil
-        case let .draining(_, remaining): return "🧠 " + minutes(remaining)
-        case let .depleted(overdue):
-            let m = Int(overdue / 60)
-            return m == 0 ? "🧠 0m" : "🧠 −" + minutes(TimeInterval(m * 60))
-        }
-    }
-
     static func minutes(_ seconds: TimeInterval) -> String {
         let m = Int((seconds / 60).rounded(.up))
         if m < 60 { return "\(m)m" }
@@ -220,27 +207,69 @@ enum BrainBatterySettings {
         }
         set { UserDefaults.standard.set(newValue?.timeIntervalSince1970 ?? 0, forKey: refilledAtKey) }
     }
+}
 
-    /// 🧠 Where the time item sits: macOS keeps a named item's slot as
-    /// `NSStatusItem Preferred Position <autosaveName>` (points from the right edge,
-    /// smaller = further right) and **forgets it when the item goes away** — and a
-    /// new item lands at the far left of the bar, under the notch on the Retina. So
-    /// the slot is copied aside before every removal and written back before every
-    /// creation; the first time ever, right beside the clock.
-    static let timeAutosaveName = "brain-time"
-    static let timePositionKey = "NSStatusItem Preferred Position \(timeAutosaveName)"
-    static let savedTimePositionKey = "BrainBattery.timePosition"
-    /// Right of every other item the bar lets an app have: next to the clock.
-    static let besideTheClock = 1.0
+/// The picture: drawn to read as **the macOS battery** sitting next to it — a
+/// thin translucent rounded outline, a faint nub, a rounded fill inset from it —
+/// with the fill in the system battery's own colours (`BrainEnergy.charge`:
+/// green, yellow, red) — just the battery, no brain drawn (Victor, 2026-11-17).
+/// The outline never changes colour, like
+/// the system's; at 5% or less only a thin red sliver at the left blinks — the
+/// way macOS shows a battery about to die (`blinkOn`, toggled by the caller).
+enum BrainBatteryIcon {
+    static let green = NSColor(srgbRed: 0.20, green: 0.78, blue: 0.35, alpha: 1)
+    static let yellow = NSColor(srgbRed: 1.0, green: 0.80, blue: 0.0, alpha: 1)
+    static let alarmRed = NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1)
+    static let size = NSSize(width: 28, height: 16)
 
-    static func pinTimePosition() {
-        let d = UserDefaults.standard
-        d.set(d.object(forKey: savedTimePositionKey) as? Double ?? besideTheClock, forKey: timePositionKey)
+    static func fillColor(_ charge: BrainEnergy.Charge) -> NSColor {
+        switch charge {
+        case .green: return green
+        case .yellow: return yellow
+        case .red, .blinkingRed: return alarmRed
+        }
     }
 
-    static func rememberTimePosition() {
-        let d = UserDefaults.standard
-        if let p = d.object(forKey: timePositionKey) as? Double { d.set(p, forKey: savedTimePositionKey) }
+    static func image(for state: BrainEnergy.State, blinkOn: Bool) -> NSImage {
+        let image = NSImage(size: size, flipped: false) { _ in
+            draw(state: state, blinkOn: blinkOn)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Brain battery: " + BrainEnergy.describe(state)
+        return image
+    }
+
+    static func draw(state: BrainEnergy.State, blinkOn: Bool) {
+        // Measured off the system battery on the 2× menu bar (2026-11-12): a
+        // 23×12 pt body, a 1 pt outline of white (black in light mode) at 45%,
+        // a 1 pt gap, then the fill — inset 2 pt, so 8 pt tall.
+        let body = NSRect(x: 1, y: 2, width: 23, height: 12)
+        let nub = NSRect(x: body.maxX + 1, y: body.midY - 2, width: 1.5, height: 4)
+        let outline = NSBezierPath(roundedRect: body.insetBy(dx: 0.5, dy: 0.5), xRadius: 3.5, yRadius: 3.5)
+        let inner = body.insetBy(dx: 2, dy: 2)
+
+        var level = 0.0
+        if case let .draining(l, _) = state { level = l }
+        let charge = BrainEnergy.charge(state)
+
+        let frame = NSColor.labelColor.withAlphaComponent(0.45)
+        frame.setStroke()
+        outline.lineWidth = 1
+        outline.stroke()
+        frame.setFill()
+        NSBezierPath(roundedRect: nub, xRadius: 0.75, yRadius: 0.75).fill()
+
+        // Never thinner than the sliver, so the last red minutes stay visible;
+        // blinking, the sliver is the whole fill and goes fully dark between beats.
+        let sliver: CGFloat = 2.5
+        var fillWidth: CGFloat = state == .idle ? 0 : max(sliver, inner.width * level)
+        if charge == .blinkingRed { fillWidth = blinkOn ? sliver : 0 }
+        if fillWidth > 0 {
+            fillColor(charge).setFill()
+            NSBezierPath(roundedRect: NSRect(x: inner.minX, y: inner.minY, width: fillWidth, height: inner.height),
+                         xRadius: 1.75, yRadius: 1.75).fill()
+        }
     }
 }
 
@@ -395,20 +424,9 @@ enum BreakSlotMenu {
 /// 🧠 Show Brain Battery is ticked (default on) — and even then only from the
 /// end of a break until 3 h after it (`BrainEnergy.staleAfter`); the next
 /// break's end brings it back.
-///
-/// **Two items since 2026-12-07.** The battery picture is gone: the room's time
-/// left is **text in the menu bar's own font, beside the clock** (`timeItem`,
-/// `🧠 47m`; Victor: *"pune-l … lângă ceasul mare, cu aceeași mărime mare. Scoate-l
-/// din zona bateriei"*), and it carries the battery's menu and hover card. The old
-/// slot by 💬 (`statusItem`) now exists only while it shows a ☕ badge — the
-/// countdown to the break or the break itself.
 final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     private let breakEndedAt: () -> Date?
-    /// ☕ The slot by 💬: only while the countdown or a break is in it.
     private var statusItem: NSStatusItem?
-    /// 🧠 `🧠 47m` beside the clock: only while the battery would be shown.
-    private var timeItem: NSStatusItem?
-    private lazy var timeTip = UntilBreakHoverTip(button: { [weak self] in self?.timeItem?.button })
     private let menu = NSMenu()
     private let statusRows = (0..<3).map { _ in NSMenuItem(title: "", action: nil, keyEquivalent: "") }
     /// ☕️ Break, whose submenu is the 💬 menu's (`MenuBarManager.lendBreakSubmenu`).
@@ -539,8 +557,8 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// `GET /test/break/until/tip`: the hover card for 4 s with nobody's hand on
     /// the mouse, under the slot's own window (the main display, not the projector).
     func showCountdownTipForTest() -> Bool {
-        // ☕ the countdown's card if it counts, else the 🧠 1.5× tooltip under the time.
-        return countdown != nil ? hoverTip.pin(seconds: 4) : timeTip.pin(seconds: 4)
+        // Whichever card the slot has: ☕ countdown, else the 🧠 1.5× tooltip.
+        return hoverTip.pin(seconds: 4)
     }
 
     /// Where the slot is on screen (global coordinates), for the ☕ −1 to fly at.
@@ -564,41 +582,21 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     private func syncItem() {
-        let slotWanted = countdown != nil || breakActive
-        if slotWanted, statusItem == nil {
-            statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        } else if !slotWanted, let item = statusItem {
-            hoverTip.update(remaining: nil)
+        let visible = enabled || countdown != nil || breakActive
+        if visible, statusItem == nil {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.menu = menu
+            statusItem = item
+            tick = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
+            refresh()
+        } else if !visible, let item = statusItem {
+            tick?.invalidate(); tick = nil
+            blinkTimer?.invalidate(); blinkTimer = nil
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
-        }
-        let ticking = enabled || slotWanted
-        if ticking, tick == nil {
-            tick = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
-        } else if !ticking {
-            tick?.invalidate(); tick = nil
-            setTimeItem(false)
             setPingField("")
         }
         refresh()
-    }
-
-    /// 🧠 Creates or removes the time item, keeping its slot across both
-    /// (`BrainBatterySettings.pinTimePosition`).
-    private func setTimeItem(_ shown: Bool) {
-        if shown, timeItem == nil {
-            BrainBatterySettings.pinTimePosition()
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            item.autosaveName = BrainBatterySettings.timeAutosaveName
-            item.menu = menu
-            timeItem = item
-        } else if !shown, let item = timeItem {
-            BrainBatterySettings.rememberTimePosition()
-            timeTip.update(lines: nil)
-            blinkTimer?.invalidate(); blinkTimer = nil
-            NSStatusBar.system.removeStatusItem(item)
-            timeItem = nil
-        }
     }
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }
@@ -701,20 +699,14 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     /// Re-reads the clock; also called the moment a break ends, so the refill
     /// shows at once instead of on the next 10 s tick.
     func refresh() {
-        guard tick != nil else { return }
+        guard statusItem != nil else { return }
         let now = Date()
         let reference = BrainEnergy.reference(breakEndedAt: breakEndedAt(),
                                               refilledAt: BrainBatterySettings.refilledAt, now: now)
         state = BrainEnergy.state(reference: reference, now: now,
                                   span: BrainEnergy.span(reference: reference,
                                                          lunchEndedAt: BrainBatterySettings.lunchEndedAt))
-        summary = BrainEnergy.lines(state, reference: reference, now: now)
-        for (row, line) in zip(statusRows, summary) { row.title = line }
-        let brainShown = enabled && !breakActive
-            && BrainEnergy.isShown(state, reference: reference, hiddenAt: BrainBatterySettings.hiddenAt)
-        setTimeItem(brainShown)
-        setPingField(BrainEnergy.tabletField(state, shown: brainShown))
-        if brainShown, BrainEnergy.charge(state) == .blinkingRed {
+        if BrainEnergy.charge(state) == .blinkingRed {
             if blinkTimer == nil {
                 blinkTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
                     guard let self else { return }
@@ -727,11 +719,16 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
             blinkTimer = nil
             blinkOn = true
         }
+        summary = BrainEnergy.lines(state, reference: reference, now: now)
+        for (row, line) in zip(statusRows, summary) { row.title = line }
+        let batteryShown = enabled && !breakActive
+            && BrainEnergy.isShown(state, reference: reference, hiddenAt: BrainBatterySettings.hiddenAt)
+        statusItem?.isVisible = countdown != nil || breakActive || batteryShown
+        setPingField(BrainEnergy.tabletField(state, shown: batteryShown))
         draw()
     }
 
     private func draw() {
-        drawTime()
         guard let item = statusItem else { return }
         if let countdown, let button = item.button {
             // Like the break below: no menu on the item, so ⏸/▶ acts on the first
@@ -762,27 +759,17 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
             syncBreakTips(on: button, title: breakTitle)
             return
         }
-    }
-
-    /// 🧠 `🧠 47m` in the menu bar's own font — the clock's — in the bar's own ink;
-    /// at 5% or less, empty included, it blinks (dims) the way the battery's red
-    /// sliver used to.
-    private func drawTime() {
-        guard let button = timeItem?.button, let title = BrainEnergy.barTitle(state) else { return }
-        button.image = nil
-        if blinkOn {
-            // A plain title is drawn exactly like the clock's, dimmed with it on an inactive screen.
-            button.title = title
-        } else {
-            button.attributedTitle = NSAttributedString(string: title, attributes: [
-                .font: NSFont.menuBarFont(ofSize: 0),
-                .foregroundColor: NSColor.labelColor.withAlphaComponent(0.3),
-            ])
+        if !breakTipsKey.isEmpty {
+            breakTipsKey = ""
+            item.button?.removeAllToolTips()
         }
-        button.setAccessibilityLabel("Brain stamina: " + BrainEnergy.describe(state))
+        item.button?.action = nil          // the countdown and the break both set it
+        item.menu = menu
+        item.button?.title = ""
+        item.button?.image = BrainBatteryIcon.image(for: state, blinkOn: blinkOn)
         // 🧠 Our own 1.5× card instead of the small native tooltip.
-        button.toolTip = nil
-        timeTip.update(lines: summary)
+        item.button?.toolTip = nil
+        hoverTip.update(lines: summary)
     }
 
     /// Full again, as of now: **Refill now**.
