@@ -12,6 +12,7 @@ final class OutputRouterPolicyTests: XCTestCase {
     private let bose = "Vic Bose"
     private let dji = "DJI Mic Mini-B83BBE"
     private let loopback = "🔊OS Output"
+    private let usb = "USB2.0 Device"
 
     // MARK: - The ladder
 
@@ -183,9 +184,10 @@ final class OutputRouterPolicyTests: XCTestCase {
 
     // MARK: - Ranking
 
-    func testRankPutsTheHeadsetAboveTheSpeakers() {
-        XCTAssertEqual(OutputRouterPolicy.rank(bose), 0)
-        XCTAssertEqual(OutputRouterPolicy.rank(jbl), 1)
+    func testRankPutsTheCableAboveTheHeadsetAboveTheSpeakers() {
+        XCTAssertEqual(OutputRouterPolicy.rank(usb), 0)
+        XCTAssertEqual(OutputRouterPolicy.rank(bose), 1)
+        XCTAssertEqual(OutputRouterPolicy.rank(jbl), 2)
         XCTAssertNil(OutputRouterPolicy.rank(mac))
         XCTAssertNil(OutputRouterPolicy.rank(loopback))
     }
@@ -201,6 +203,27 @@ final class OutputRouterPolicyTests: XCTestCase {
         XCTAssertNotNil(OutputRouterPolicy.rank("Victor's JBL Go 4"))
         XCTAssertNotNil(OutputRouterPolicy.rank("Vic Bose"))
         XCTAssertNil(OutputRouterPolicy.rank("MacBook Pro Speakers"))
+    }
+
+    // MARK: - The USB audio cable
+
+    func testPluggingTheUsbCableTakesTheOutputEvenFromTheHeadset() {
+        XCTAssertEqual(
+            OutputRouterPolicy.takeoverTarget(previous: [mac, bose, jbl], current: [mac, bose, jbl, usb],
+                                              defaultOutput: bose),
+            usb)
+    }
+
+    func testTheHeadsetDoesNotTakeTheOutputFromThePluggedCable() {
+        XCTAssertNil(OutputRouterPolicy.takeoverTarget(
+            previous: [mac, usb], current: [mac, usb, bose], defaultOutput: usb))
+    }
+
+    func testUnpluggingTheCableHandsTheSoundToTheBestSurvivor() {
+        XCTAssertEqual(
+            OutputRouterPolicy.takeoverTarget(previous: [mac, jbl, usb], current: [mac, jbl],
+                                              defaultOutput: mac),
+            jbl)
     }
 
     // MARK: - A Zoom share with sound

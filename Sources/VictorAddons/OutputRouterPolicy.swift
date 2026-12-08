@@ -40,11 +40,17 @@ enum OutputRouterPolicy {
     /// **Ranked best first.** Case-insensitive substring, matched against
     /// CoreAudio's device name.
     ///
+    /// `USB2.0 Device` is the generic USB audio cable (2026-12-09, Victor: *"cât
+    /// e conectat, să devină automat device-ul de output"*): a wired cable is
+    /// plugged in on purpose, so while it is in it wins over both Bluetooth
+    /// devices. Its name is the cheap dongle's generic one, hence the full
+    /// string rather than a bare `USB` that would also catch a DAC or a dock.
+    ///
     /// The headset outranks the speakers for the reason above. Everything not
     /// on this list is *unranked*, which is not the same as last: an unranked
     /// device that Victor chose himself is never taken away from him — only an
     /// appearance edge or a vanished default moves the output at all.
-    static let ladder: [String] = ["Bose", "JBL"]
+    static let ladder: [String] = ["USB2.0 Device", "Bose", "JBL"]
 
     /// **Microphones macOS insists on publishing as outputs.** Never a target,
     /// and never allowed to keep the default.
