@@ -78,7 +78,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     var asusState: (() -> AsusSide.State)?
     var onPlaceAsus: ((AsusSide) -> Void)?
     var onLayoutZoom: (() -> Void)?
-    /// 🔎 Share Zoom on ⌥+scroll ticked/unticked: the same flip as ⌥ + wheel click.
+    /// 🔎 Share Zoom on ⌥+scroll ticked/unticked: flips the `ZoomEngine`.
     var onToggleZoomEngine: (() -> Void)?
     /// 🎞️ Retina 60 Hz ticked/unticked: cap or give the refresh back now.
     var onToggleRetinaCap: (() -> Void)?
@@ -292,7 +292,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         add(MenuBarManager.ticked("Share Zoom on ⌥+scroll", ZoomEngine.current == .share),
             icon: MenuBarManager.emojiIcon("🔎"), action: #selector(toggleZoomEngineAction),
-            tip: "Ticked: ⌥+scroll is our Share Zoom, drawn in a window, so the share carries it. Unticked: the native macOS magnifier, which only you see. ⌥ + wheel click flips it too.")
+            tip: "Ticked: ⌥+scroll is our Share Zoom, drawn in a window, so the share carries it. Unticked: the native macOS magnifier, which only you see.")
         add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
         add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),

@@ -8,7 +8,7 @@ import Foundation
 /// - `share`: our `ShareZoom`, drawn in a window, which every share carries. The
 ///   ⌥+scroll HID tap swallows the event before the magnifier's tap sees it.
 ///
-/// ⌥ + wheel click flips it (a quick ⌥⇧ tap did first and fired by itself while
+/// The 📡 menu row flips it (⌥ + wheel click did until 2026-12-08 — gone, never remembered; a quick ⌥⇧ tap did first and fired by itself while
 /// typing; ⌃⌥F1 and ⌥F1 followed, the same evening); the choice survives restarts. ⌥⇧+scroll, the gesture `ShareZoom`
 /// had until then, does nothing any more.
 enum ZoomEngine: String {

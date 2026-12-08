@@ -2317,7 +2317,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         eventTap.onShareZoomScroll = { [weak self] delta, source in
             self?.shareZoom.scroll(delta: delta, source: source)
         }
-        // 🔍/🔎 ⌥ + wheel click: ⌥+scroll switches between the macOS magnifier and
+        // 🔍/🔎 📡 menu row: ⌥+scroll switches between the macOS magnifier and
         // ShareZoom — one or the other, never both (`ZoomEngine`).
         ZoomEngine.current.applyToScrollGesture()
         eventTap.onZoomEngineToggle = { [weak self, weak eventTap] in
@@ -2329,7 +2329,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             if engine == .system { self.shareZoom.end() }
             self.zoomSwitchEffect.play(engine, at: NSEvent.mouseLocation)
             self.shareZoomHint.announce(engine)
-            overlayInfo("🔍/🔎 ⌥ + wheel click → ⌥+scroll drives \(engine == .share ? "ShareZoom" : "the macOS magnifier")")
+            overlayInfo("🔍/🔎 📡 → ⌥+scroll drives \(engine == .share ? "ShareZoom" : "the macOS magnifier")")
         }
         // 🔎 The same flip, from the ticked row in 📡.
         screenShareMenu.onToggleZoomEngine = { [weak eventTap] in eventTap?.onZoomEngineToggle?() }
