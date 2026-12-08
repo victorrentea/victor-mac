@@ -78,6 +78,8 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     var asusState: (() -> AsusSide.State)?
     var onPlaceAsus: ((AsusSide) -> Void)?
     var onLayoutZoom: (() -> Void)?
+    /// 🔎 Share Zoom on ⌥+scroll ticked/unticked: the same flip as ⌥ + wheel click.
+    var onToggleZoomEngine: (() -> Void)?
     /// 🎞️ Retina 60 Hz ticked/unticked: cap or give the refresh back now.
     var onToggleRetinaCap: (() -> Void)?
     /// 🔻 Retina Default while sharing ticked/unticked: switch or give the resolution back now.
@@ -288,6 +290,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
 
         // What acts on its own when a slide show or a share starts.
         menu.addItem(.separator())
+        add(MenuBarManager.ticked("Share Zoom on ⌥+scroll", ZoomEngine.current == .share),
+            icon: MenuBarManager.emojiIcon("🔎"), action: #selector(toggleZoomEngineAction),
+            tip: "Ticked: ⌥+scroll is our Share Zoom, drawn in a window, so the share carries it. Unticked: the native macOS magnifier, which only you see. ⌥ + wheel click flips it too.")
         add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
         add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
@@ -340,6 +345,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     @objc private func placeAsusLeftAction() { onPlaceAsus?(.left) }
     @objc private func placeAsusRightAction() { onPlaceAsus?(.right) }
     @objc private func layoutZoomAction() { onLayoutZoom?() }
+    @objc private func toggleZoomEngineAction() { onToggleZoomEngine?() }
     /// Victor Mirror answers with its new state; the tick follows that, not the click.
     @objc private func toggleVirtualDesktopAction() {
         MirrorProxy.virtualDesktop("/virtual-desktop/set?on=\((mirror?.up ?? false) ? 0 : 1)") { [weak self] in

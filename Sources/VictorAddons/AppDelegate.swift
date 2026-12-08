@@ -2331,6 +2331,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self.shareZoomHint.announce(engine)
             overlayInfo("🔍/🔎 ⌥ + wheel click → ⌥+scroll drives \(engine == .share ? "ShareZoom" : "the macOS magnifier")")
         }
+        // 🔎 The same flip, from the ticked row in 📡.
+        screenShareMenu.onToggleZoomEngine = { [weak eventTap] in eventTap?.onZoomEngineToggle?() }
         // 🔦 ⇧ + wheel-drag: the glass spotlight. The tap asks back on every
         // Esc whether the glass is up, so it is told each time that changes.
         glassSpotlight.onShowingChanged = { [weak eventTap] up in eventTap?.setGlassSpotlightUp(up) }
