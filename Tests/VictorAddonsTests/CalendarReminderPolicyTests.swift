@@ -32,6 +32,10 @@ final class CalendarReminderPolicyTests: XCTestCase {
     func testDecodeRejectsGarbageButAcceptsNoEvents() {
         XCTAssertNil(P.decode(Data("Error: no valid cached token found".utf8)))
         XCTAssertEqual(P.decode(Data("{}".utf8)), [])
+        let refusal = #"{"content":[{"text":"Cannot complete request because one or more events are restricted by DLP or grounding policies.","type":"text"}],"isError":true}"#
+        XCTAssertNil(P.decode(Data(refusal.utf8)), "a DLP refusal is a failure, not an empty calendar")
+        XCTAssertEqual(P.decode(Data(#"{"summary":"Victor","timeZone":"Europe/Bucharest"}"#.utf8)), [],
+                       "a calendar with nothing in the window answers without an events key")
     }
 
     func testDueFromTenMinutesBeforeUntilTenMinutesAfter() {

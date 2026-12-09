@@ -4,8 +4,8 @@ import Cocoa
 /// feeds it what `gwscli calendar list_events` printed and the clock.
 ///
 /// Asked for on 2026-12-09 (Victor: a lunch call with Eurofunk where 50 people
-/// waited seven minutes for him to join). Every event of the primary Google
-/// Calendar that has a start **time** — trainings at 9:30, lunch calls, evening
+/// waited seven minutes for him to join). Every event of `defaultCalendars`
+/// that has a start **time** — trainings at 9:30, lunch calls, evening
 /// calls alike — gets a pill `lead` before it starts, which stays until clicked
 /// or until `grace` after the start, whichever comes first.
 enum CalendarReminderPolicy {
@@ -18,6 +18,11 @@ enum CalendarReminderPolicy {
     static let pollEvery: TimeInterval = 5 * 60
     /// How far ahead a poll looks; past it, the next poll catches up.
     static let lookAhead: TimeInterval = 2 * 3600
+    /// Which calendars are read, each on its own (`calendarReminder.calendars`
+    /// in `UserDefaults` overrides it). The courses and the client calls —
+    /// Eurofunk, MM, the coaching — are organised by "Training Victor Rentea",
+    /// not the primary one; the rest (holidays, birthdays, Emma) are not calls.
+    static let defaultCalendars = ["primary", "fb56bqqmtbl173p3ah8utrmf84@group.calendar.google.com"]
 
     struct Event: Equatable {
         let id: String
@@ -39,6 +44,10 @@ enum CalendarReminderPolicy {
               let json = text[brace...].data(using: .utf8),
               let obj = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
         else { return nil }
+        // A refusal comes as `{"content":[{"text":…}],"isError":true}`: not an empty
+        // calendar. Google refuses a whole window when one event in it trips its
+        // DLP policy (seen 2026-12-09 on the primary calendar, 8 and 15 Dec).
+        if obj["isError"] as? Bool == true { return nil }
         let raw = obj["events"] as? [[String: Any]] ?? []
         return raw.compactMap(event)
     }
@@ -114,7 +123,7 @@ enum CalendarReminderPolicy {
 /// (`calendarReminder.dismissed`), so a restart does not bring one back.
 ///
 /// **Through `gwscli`**, Google's official Workspace CLI (plain HTTPS, ~1 s, no
-/// browser, no model), polled every 5 min; a 15 s tick decides what shows, from
+/// browser, no model), one call per calendar, polled every 5 min; a 15 s tick decides what shows, from
 /// the last answer, so the pill is on time even if a poll fails. The calendar
 /// scope is granted once, by hand: `gwscli auth login calendar list_events`.
 final class CalendarReminder {
@@ -138,7 +147,13 @@ final class CalendarReminder {
     private let queue = DispatchQueue(label: "calendar-reminder", qos: .utility)
     private let cli = NSHomeDirectory() + "/.local/bin/gwscli"
 
-    private var events: [CalendarReminderPolicy.Event] = []
+    /// The last good answer per calendar: a calendar whose poll failed keeps
+    /// what it had, and one refusal never blanks the others.
+    private var byCalendar: [String: [CalendarReminderPolicy.Event]] = [:]
+    private var events: [CalendarReminderPolicy.Event] { byCalendar.values.flatMap { $0 } }
+    private var calendars: [String] {
+        defaults.stringArray(forKey: "calendarReminder.calendars") ?? CalendarReminderPolicy.defaultCalendars
+    }
     private var simulated: [CalendarReminderPolicy.Event] = []
     private var timer: Timer?
     private var lastPoll: Date?
@@ -179,44 +194,54 @@ final class CalendarReminder {
         lastPoll = now()
         let from = now().addingTimeInterval(-CalendarReminderPolicy.grace - 60)
         let to = now().addingTimeInterval(CalendarReminderPolicy.lookAhead)
-        queue.async { [weak self] in self?.poll(from: from, to: to) }
+        let ids = calendars
+        queue.async { [weak self] in self?.poll(ids, from: from, to: to) }
     }
 
-    private func poll(from: Date, to: Date) {
+    private func poll(_ ids: [String], from: Date, to: Date) {
         guard FileManager.default.isExecutableFile(atPath: cli) else {
-            finish(nil, "gwscli missing at \(cli)")
+            finish([:], failures: ["gwscli missing at \(cli)"])
             return
         }
-        let (status, out, err) = ToolProcess.run(
-            [cli, "calendar", "list_events",
-             "--startTime", CalendarReminderPolicy.localStamp(from),
-             "--endTime", CalendarReminderPolicy.localStamp(to),
-             "--orderBy", "startTime", "--pageSize", "50"],
-            timeout: Self.timeout)
-        guard status == 0, let found = CalendarReminderPolicy.decode(out) else {
-            let why = ToolProcess.tail(err.isEmpty ? (String(data: out, encoding: .utf8) ?? "") : err)
-            finish(nil, "list_events failed (exit \(status)): \(why)")
-            return
+        var found: [String: [CalendarReminderPolicy.Event]] = [:]
+        var failures: [String] = []
+        for id in ids {
+            var argv = [cli, "calendar", "list_events",
+                        "--startTime", CalendarReminderPolicy.localStamp(from),
+                        "--endTime", CalendarReminderPolicy.localStamp(to),
+                        "--orderBy", "startTime", "--pageSize", "50"]
+            if id != "primary" { argv += ["--calendarId", id] }
+            let (status, out, err) = ToolProcess.run(argv, timeout: Self.timeout)
+            if status == 0, let events = CalendarReminderPolicy.decode(out) {
+                found[id] = events
+            } else {
+                let why = ToolProcess.tail(err.isEmpty ? (String(data: out, encoding: .utf8) ?? "") : err)
+                failures.append("\(id.prefix(12)): exit \(status) \(why)")
+            }
         }
-        finish(found, "\(found.count) timed event(s) in the next \(Int(CalendarReminderPolicy.lookAhead / 3600)) h")
+        finish(found, failures: failures)
     }
 
-    private func finish(_ found: [CalendarReminderPolicy.Event]?, _ message: String) {
+    private func finish(_ found: [String: [CalendarReminderPolicy.Event]], failures: [String]) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.running = false
+            for (id, events) in found { self.byCalendar[id] = events }
+            let count = found.values.reduce(0) { $0 + $1.count }
+            var message = "\(count) timed event(s) in the next \(Int(CalendarReminderPolicy.lookAhead / 3600)) h"
+                + " from \(found.count) calendar(s)"
+            if !failures.isEmpty { message += "; failed: " + failures.joined(separator: " ; ") }
             self.lastResult = "\(CalendarReminderPolicy.localStamp(self.now())) \(message)"
-            if let found {
-                self.events = found
-                self.lastOK = self.now()
-                if self.lastFailure != nil { overlayInfo("📅 calendar reminder: polling works again") }
-                self.lastFailure = nil
-            } else if self.lastFailure != message {
+            if !found.isEmpty { self.lastOK = self.now() }
+            let failure = failures.isEmpty ? nil : failures.joined(separator: " ; ")
+            if failure == nil, self.lastFailure != nil {
+                overlayInfo("📅 calendar reminder: polling works again")
+            } else if let failure, failure != self.lastFailure {
                 // Once per kind of failure, not every 5 min: a missing login would
                 // otherwise fill the log all day.
-                overlayError("📅 calendar reminder: \(message)")
-                self.lastFailure = message
+                overlayError("📅 calendar reminder: \(failure)")
             }
+            self.lastFailure = failure
             self.evaluate()
         }
     }

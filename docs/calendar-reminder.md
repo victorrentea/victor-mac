@@ -1,8 +1,8 @@
 # 📅 Calendar reminder
 
 Asked for 9 Dec 2026, after a lunch call with Eurofunk where 50 people waited seven
-minutes for Victor to join. **10 minutes before** any event of the primary Google
-Calendar that has a start *time*, a **blue pill** with the Google Calendar logo and
+minutes for Victor to join. **10 minutes before** any event with a start *time*
+in the **primary** calendar or in **"Training Victor Rentea"**, a **blue pill** with the Google Calendar logo and
 `<title> · HH:mm` comes up in the bottom-left corner of **every screen except the
 built-in Retina** — the ASUS on the road, the four home screens at home. The Retina
 is what the room sees; a call reminder is not their business.
@@ -18,6 +18,12 @@ is what the room sees; a call reminder is not their business.
 - **Retina alone** (no external screen plugged in): the pill goes on the Retina,
   because a reminder nobody sees is worse (`NSScreen.offRetinaScreens`).
 
+**Why two calendars.** The courses and the client calls (Eurofunk, MM, the
+coaching) are organised by "Training Victor Rentea", and many of them never land
+in the primary one — the 8 Dec call that started this was only there. Holidays,
+birthdays and "Emma" are left out. `UserDefaults` `calendarReminder.calendars`
+(an array of calendar ids, `primary` for the main one) overrides the list.
+
 Every timed event counts — the 9:30 training itself, lunch calls, evening calls.
 Skipped: all-day events, cancelled ones, ones Victor **declined**, and out-of-office /
 focus-time / working-location blocks. An event moved to another hour rings again at
@@ -32,6 +38,13 @@ Calendar MCP connector (it lives inside a Claude session — a `claude -p` every
 minutes would spend quota on a fixed query) and not EventKit (the Google account is
 not in macOS Calendar, and it would add a TCC grant).
 
+- **One call per calendar**, and each keeps its last good answer. Google refuses a
+  *whole window* when one event in it trips its DLP policy (`{"isError":true,
+  "content":[{"text":"…restricted by DLP or grounding policies."}]}`, exit 1) —
+  seen on 9 Dec 2026 for the primary calendar on 8 and 15 Dec, apparently over a
+  Deutsche Bank invite whose description carries a "confidential" disclaimer.
+  The Training calendar answered for the same days. Such a refusal is a failure,
+  never an empty calendar.
 - Polled every **5 min** (first poll 20 s after launch); a **15 s tick** decides
   what shows from the last answer, so the pill is on time even when a poll fails.
 - A failed poll is logged **once per kind of failure**, not every 5 min.
@@ -50,5 +63,5 @@ not in macOS Calendar, and it would add a TCC grant).
   pill takes itself down (within the 15 s tick after the 10 min mark).
 - `GET /test/calendar/dismiss` — what the Dismiss button does.
 - `GET /test/calendar/clear` — drop the simulated events.
-- Unit tests: `CalendarReminderPolicyTests` (which events, the ±10 min window,
+- Unit tests: `CalendarReminderPolicyTests` (which events, a DLP refusal is not "no events", the ±10 min window,
   dismissed stays dismissed, a moved event rings again, the pill text).
