@@ -123,6 +123,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var checkInWatch: CheckInMailWatch?
     /// 🌿 "petclinic is on main" while a training session runs.
     private let petclinicBranchWarning = PetclinicBranchWarning()
+    private let calendarReminder = CalendarReminder()
     private var memoryPressure: MemoryPressureMonitor?
     /// 🔒 Mac screen locked → the tablet goes into standby (dim, no thumbnails).
     private var screenLock: ScreenLockMonitor?
@@ -1138,6 +1139,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 checkInAlarm.clearAll()
             }
             return checkInWatch.diagnosticsJSON
+        }
+        // 📅 10 min before a timed Google Calendar event → a blue pill with its
+        // title, off the projected Retina, until Dismiss or 10 min after the
+        // start. Via gwscli; see docs/calendar-reminder.md.
+        calendarReminder.start()
+        tabletServer?.onTestCalendar = { [weak self] sub in
+            guard let r = self?.calendarReminder else { return "{\"error\":\"unavailable\"}" }
+            switch sub {
+            case "/poll": r.pollNow()
+            case "/simulate": r.simulate()
+            // Started 9 min 45 s ago: up now, gone by itself within ~30 s.
+            case "/simulate/ending": r.simulate(title: "Test call already started", inSeconds: -585)
+            case "/dismiss": r.dismissShown()
+            case "/clear": r.clearSimulation()
+            default: break
+            }
+            return r.stateJSON()
         }
         // 🌿 Test hooks for the "petclinic is on main" pill (docs/petclinic-branch.md).
         tabletServer?.onTestPetclinicBranch = { [weak self] sub in

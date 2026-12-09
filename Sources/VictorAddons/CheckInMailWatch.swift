@@ -78,9 +78,9 @@ final class CheckInMailWatch {
             finish("gmail-cli missing at \(cli)", error: true)
             return
         }
-        let (status, out, err) = run([cli, "search", CheckInMailPolicy.query, "20", "--json"])
+        let (status, out, err) = ToolProcess.run([cli, "search", CheckInMailPolicy.query, "20", "--json"], timeout: Self.timeout)
         guard status == 0, let hits = CheckInMailPolicy.decode(out) else {
-            finish("search failed (exit \(status)): \(Self.tail(err))", error: true)
+            finish("search failed (exit \(status)): \(ToolProcess.tail(err))", error: true)
             return
         }
         let fresh = CheckInMailPolicy.fresh(hits, seen: seen)
@@ -92,8 +92,8 @@ final class CheckInMailWatch {
         // mail stays unread — the worse outcome would be the other way round.
         let unread = fresh.filter(\.unread).count
         if unread > 0 {
-            let (rs, _, rerr) = run([cli, "read", CheckInMailPolicy.unreadQuery, String(unread), "--json"])
-            if rs != 0 { overlayError("✈️ couldn't mark the check-in mail read (exit \(rs)): \(Self.tail(rerr))") }
+            let (rs, _, rerr) = ToolProcess.run([cli, "read", CheckInMailPolicy.unreadQuery, String(unread), "--json"], timeout: Self.timeout)
+            if rs != 0 { overlayError("✈️ couldn't mark the check-in mail read (exit \(rs)): \(ToolProcess.tail(rerr))") }
         }
         remember(fresh.map(\.threadId))
         finish("\(fresh.count) new: " + fresh.map(\.subject).joined(separator: " · "), error: false)
@@ -104,41 +104,6 @@ final class CheckInMailWatch {
         lastResult = "\(Self.stamp()) \(message)"
         if error { overlayError("✈️ check-in watch: \(message)") }
         else { overlayInfo("✈️ check-in watch: \(message)") }
-    }
-
-    /// Run a command with a PATH that finds `node` and `playwright-cli` (the
-    /// LaunchAgent starts this app with launchd's bare PATH), killed after
-    /// `timeout` so a wedged headless Chrome can't hold the watch forever.
-    private func run(_ argv: [String]) -> (Int32, Data, String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: argv[0])
-        p.arguments = Array(argv.dropFirst())
-        var env = ProcessInfo.processInfo.environment
-        let home = NSHomeDirectory()
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        p.environment = env
-        let outPipe = Pipe(), errPipe = Pipe()
-        p.standardOutput = outPipe
-        p.standardError = errPipe
-        do { try p.run() } catch { return (-1, Data(), "\(error)") }
-        // Drain both pipes while it runs: a full pipe buffer would block the child.
-        var out = Data(), err = Data()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global().async { out = outPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        group.enter()
-        DispatchQueue.global().async { err = errPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + Self.timeout, execute: killer)
-        p.waitUntilExit()
-        killer.cancel()
-        group.wait()
-        return (p.terminationStatus, out, String(data: err, encoding: .utf8) ?? "")
-    }
-
-    private static func tail(_ s: String) -> String {
-        let lines = s.split(separator: "\n").suffix(3)
-        return lines.joined(separator: " | ")
     }
 
     private static func stamp() -> String {

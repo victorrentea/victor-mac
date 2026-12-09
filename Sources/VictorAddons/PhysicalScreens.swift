@@ -23,12 +23,23 @@ extension NSScreen {
     /// nobody sees is worse than one on every screen, so then it is all of them.
     static var pillScreens: [NSScreen] {
         let all = physical
-        let builtIn = all.filter { screen in
-            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            else { return false }
-            return CGDisplayIsBuiltin(id.uint32Value) != 0
-        }
+        let builtIn = all.filter(\.isBuiltIn)
         return builtIn.isEmpty ? all : builtIn
+    }
+
+    /// The opposite: every screen but the built-in Retina, which is the one
+    /// projected to the room — for pills that are Victor's private business
+    /// (📅 `CalendarReminder`). With the Retina alone, the Retina.
+    static var offRetinaScreens: [NSScreen] {
+        let all = physical
+        let external = all.filter { !$0.isBuiltIn }
+        return external.isEmpty ? all : external
+    }
+
+    var isBuiltIn: Bool {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { return false }
+        return CGDisplayIsBuiltin(id.uint32Value) != 0
     }
 }
 
