@@ -41,6 +41,9 @@ between this app and **Victor Effects**.
   **A click on the link shrinks it into the menu bar** (2026-11-18): a pill
   centred on the screen, as tall as the bar, with no QR and no ✕; a click on the
   pill brings it back large, the QR at the size it had. Every `show` starts large.
+  **Every click on the link also copies it** (2026-12-09), large or pill, as
+  `https://` + the shown text (`JoinLinkBanner.copyableUrl`), so it can be pasted
+  into the meeting chat straight away.
   The switch is a 0.35 s zoom both ways: a snapshot of the text scales while the
   panel glides between the two frames, then the real label is laid out at the
   final size (`toggleCompact` → `zoom`).

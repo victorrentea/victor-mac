@@ -10,6 +10,8 @@ import Foundation
 /// A click on the link itself shrinks it into the middle of the menu bar — no QR,
 /// no ✕, clear of the status icons on the right — and a click there brings it
 /// back large. Every show starts large.
+/// Every click on the link (large or pill) also copies it to the clipboard,
+/// with `https://` in front, ready to paste into a chat.
 /// Under the large session link, a hand-written "enter this in your browser"
 /// points up at it (`JoinLinkHint`).
 class JoinLinkBanner: NSPanel {
@@ -104,7 +106,10 @@ class JoinLinkBanner: NSPanel {
         // under it anyway, behind 70 % black).
         clickView.wantsLayer = true
         clickView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.7).cgColor
-        clickView.onClick = { [weak self] in self?.toggleCompact() }
+        clickView.onClick = { [weak self] in
+            self?.copyLinkToClipboard()
+            self?.toggleCompact()
+        }
         clickView.onHover = { [weak self] in self?.compactHovered() }
         self.contentView = clickView
 
@@ -228,6 +233,22 @@ class JoinLinkBanner: NSPanel {
         showQR(for: shownUrl)
         showClose()
         updateHint()
+    }
+
+    /// The link as it can be pasted: the banner shows it without a scheme.
+    static func copyableUrl(_ shown: String) -> String {
+        let lower = shown.lowercased()
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") { return shown }
+        return "https://" + shown
+    }
+
+    private func copyLinkToClipboard() {
+        guard bannerShowing, !shownUrl.isEmpty else { return }
+        let url = Self.copyableUrl(shownUrl)
+        PasteboardGate.sync { pb in
+            pb.clearContents()
+            pb.setString(url, forType: .string)
+        }
     }
 
     /// Large ⇄ compact over the menu bar: the link zooms from one into the other.
