@@ -9,6 +9,7 @@ final class CalendarReminderPolicyTests: XCTestCase {
     Refreshing expired OAuth token...
     {"events":[
       {"id":"a","summary":"Eurofunk call","status":"confirmed","eventType":"default",
+       "htmlLink":"https://www.google.com/calendar/event?eid=YWJj&ctz=Europe/Bucharest",
        "start":{"dateTime":"2026-12-08T12:30:00+02:00","timeZone":"Europe/Bucharest"}},
       {"id":"b","summary":"Holiday","start":{"date":"2026-12-08"}},
       {"id":"c","summary":"Gone","status":"cancelled","start":{"dateTime":"2026-12-08T13:00:00+02:00"}},
@@ -69,5 +70,17 @@ final class CalendarReminderPolicyTests: XCTestCase {
         XCTAssertTrue(P.isDue(lastPoll: nil, now: Date()))
         XCTAssertFalse(P.isDue(lastPoll: Date(), now: Date().addingTimeInterval(60)))
         XCTAssertTrue(P.isDue(lastPoll: Date(), now: Date().addingTimeInterval(300)))
+    }
+
+    func testOpenCalendarGoesToTheEventOrElseTheCalendar() throws {
+        let events = try XCTUnwrap(P.decode(Data(sample.utf8)))
+        XCTAssertEqual(P.openURL(events[0]).absoluteString,
+                       "https://www.google.com/calendar/event?eid=YWJj&ctz=Europe/Bucharest",
+                       "Google's htmlLink opens the calendar with the event up as a dialog")
+        XCTAssertNil(events[1].link)
+        XCTAssertEqual(P.openURL(events[1]).absoluteString, "https://calendar.google.com/calendar/r")
+        let odd = P.Event(id: "z", title: "x", start: Date(), link: "javascript:alert(1)")
+        XCTAssertEqual(P.openURL(odd).absoluteString, "https://calendar.google.com/calendar/r")
+        XCTAssertTrue(BottomLeftBanner.autoOnTop(click: .dismiss), "Open Calendar sits over Dismiss")
     }
 }

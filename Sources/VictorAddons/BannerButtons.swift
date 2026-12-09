@@ -16,6 +16,8 @@ enum BannerAction: String, CaseIterable {
     case later = "Later"
     case open = "Open"
     case dismiss = "Dismiss"
+    /// 📅 The calendar reminder: the event in Google Calendar, as a dialog.
+    case openCalendar = "Open Calendar"
     /// 📋 A participant's paste: puts its text on the clipboard.
     case copy = "Copy"
     /// 📋 A participant's paste, not yet in the notes: copies it AND appends it

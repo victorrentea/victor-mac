@@ -1152,6 +1152,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             // Started 9 min 45 s ago: up now, gone by itself within ~30 s.
             case "/simulate/ending": r.simulate(title: "Test call already started", inSeconds: -585)
             case "/dismiss": r.dismissShown()
+            case "/open": r.openShown()
             case "/clear": r.clearSimulation()
             default: break
             }

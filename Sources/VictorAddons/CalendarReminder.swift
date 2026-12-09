@@ -28,6 +28,9 @@ enum CalendarReminderPolicy {
         let id: String
         let title: String
         let start: Date
+        /// Google's `htmlLink`: opens Google Calendar with this event's details
+        /// up as a dialog over the week (`Open Calendar`).
+        var link: String? = nil
         /// One reminder per event *and* start: a call moved to another hour
         /// rings again at the new time.
         var key: String { "\(id)@\(Int(start.timeIntervalSince1970))" }
@@ -66,7 +69,15 @@ enum CalendarReminderPolicy {
               let stamp = start["dateTime"] as? String,
               let date = parseDate(stamp) else { return nil }
         let summary = (e["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return Event(id: id, title: summary.isEmpty ? "(no title)" : summary, start: date)
+        return Event(id: id, title: summary.isEmpty ? "(no title)" : summary, start: date,
+                     link: e["htmlLink"] as? String)
+    }
+
+    /// Where `Open Calendar` goes: the event's own page (Google Calendar with the
+    /// event open as a dialog), or the calendar itself when Google gave no link.
+    static func openURL(_ e: Event) -> URL {
+        if let s = e.link, let url = URL(string: s), url.scheme == "https" { return url }
+        return URL(string: "https://calendar.google.com/calendar/r")!
     }
 
     static func parseDate(_ s: String) -> Date? {
@@ -283,9 +294,12 @@ final class CalendarReminder {
         b.icon = Self.logo
         b.clickOnly = true
         b.onHover = { [weak self] in self?.dismissShown() }
-        b.onHoverCountdownExpired = { [weak self] in self?.dismissShown() }
+        // No countdown: the "auto" slot is just the top button (as on the
+        // on-battery recording pill), Open Calendar over Dismiss.
+        b.onHoverCountdownExpired = { [weak self] in self?.openShown() }
         b.show(text: text, backgroundColor: Self.color,
                font: NSFont.boldSystemFont(ofSize: Self.fontSize),
+               autoAction: .openCalendar,
                clickAction: .dismiss)
     }
 
@@ -302,6 +316,21 @@ final class CalendarReminder {
     /// a fresh pill (this one's click handler has fired once).
     func dismissShown() {
         guard let key = shownKey else { return }
+        dismiss(key)
+    }
+
+    /// `Open Calendar`: the event in Google Calendar, its details up as a dialog,
+    /// in the default browser. Opening it is acknowledging it, so the pill goes too.
+    func openShown() {
+        guard let key = shownKey,
+              let e = (events + simulated).first(where: { $0.key == key }) else { return }
+        let url = CalendarReminderPolicy.openURL(e)
+        overlayInfo("📅 calendar reminder → open \(url.absoluteString)")
+        NSWorkspace.shared.open(url)
+        dismiss(key)
+    }
+
+    private func dismiss(_ key: String) {
         overlayInfo("📅 calendar reminder dismissed: \(shownText ?? key)")
         remember(key)
         takeDown()

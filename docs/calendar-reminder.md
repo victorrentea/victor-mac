@@ -10,6 +10,12 @@ is what the room sees; a call reminder is not their business.
 - **Dismiss** (or a click anywhere on the pill, or a right-click) takes it down for
   good: the dismissal is kept in `UserDefaults` (`calendarReminder.dismissed`, last
   300), so a restart doesn't bring it back.
+- **Open Calendar** (the top button, over Dismiss; asked for the same day) opens the
+  event in the default browser through Google's `htmlLink`
+  (`https://www.google.com/calendar/event?eid=…`), which lands on Google Calendar with
+  the event's details up as a dialog — the Zoom/Meet link is one click away there.
+  Opening it counts as seeing it: the pill goes, like Dismiss. An event without a link
+  (or a simulated one) opens `calendar.google.com/calendar/r`.
 - Not clicked, it leaves by itself **10 minutes after the start**.
 - Click-only, like the ✈️ check-in pill: a hand passing through the corner on its
   way to the Dock cannot wave it away.
@@ -62,6 +68,7 @@ not in macOS Calendar, and it would add a TCC grant).
 - `GET /test/calendar/simulate/ending` — one that started 9 min 45 s ago: proves the
   pill takes itself down (within the 15 s tick after the 10 min mark).
 - `GET /test/calendar/dismiss` — what the Dismiss button does.
+- `GET /test/calendar/open` — what the Open Calendar button does (opens the browser).
 - `GET /test/calendar/clear` — drop the simulated events.
 - Unit tests: `CalendarReminderPolicyTests` (which events, a DLP refusal is not "no events", the ±10 min window,
-  dismissed stays dismissed, a moved event rings again, the pill text).
+  dismissed stays dismissed, a moved event rings again, the pill text, where Open Calendar goes).
