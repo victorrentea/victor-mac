@@ -73,12 +73,13 @@ final class ZoomSharePrep {
     /// The green confirm button, e.g. "Share - Desktop 1" — the target's name is
     /// appended, so it is matched by prefix.
     private static let shareButtonPrefix = "Share - "
-    /// The cut-out's frame must keep the camera's own aspect, otherwise the
-    /// 16:9 video is letterboxed inside it and leaves a gap under Victor's head
-    /// instead of sitting on the bottom edge. Zoom's own default frame is
-    /// 124×70 = 1.771, i.e. 16:9 — we simply hold that ratio while shrinking.
-    private static let cutoutAspect: CGFloat = 16.0 / 9.0
     private static let maxPlacementPasses = 4
+    /// How far past the corner the drag aims, so Zoom's clamp — not our aim — lands it.
+    static let cornerOvershoot: CGFloat = 8
+    /// Below this a drag in the preview does not register at all.
+    static let minEffectiveDrag: CGFloat = 8
+    /// The detour a too-short edge drag takes first.
+    static let preDrag: CGFloat = 15
     private static let zoomBundleID = "us.zoom.xos"
 
     /// Zoom's four presenter layouts, exactly as their buttons are titled.
@@ -486,31 +487,40 @@ final class ZoomSharePrep {
             if let cursorBefore { CGWarpMouseCursorPosition(cursorBefore) }
         }
 
-        let targetWidth = previewRect.width * widthFraction
-        let targetHeight = targetWidth / cutoutAspect
-        // Tolerances are per-dimension, and scaled to each *target* rather than
-        // to the preview's width: one shared tolerance is simultaneously too
-        // tight for the width and far too slack for the height (4 % of a 252 pt
-        // preview is 10 pt, i.e. 21 % of a ~47 pt target height — enough drift to
-        // bring back the band under Victor's head that this exists to remove).
-        //
-        // They are also not tighter than the mechanism can deliver: a correction
-        // of a few points does not register as a drag at all (measured — a box
-        // sitting at 88×51 would not go to 84×47, while a fresh 124×70 box
-        // reaches 85×48 in one pass). Demanding better only burns passes and
-        // reports failure for a placement that is in fact fine.
-        let widthTolerance = max(3, targetWidth * 0.08)
-        let heightTolerance = max(3, targetHeight * 0.10)
-        let edgeTolerance: CGFloat = 2
+        let goal = CutoutGeometry(preview: previewRect, videoFraction: widthFraction)
 
-        /// Slide the cut-out so its bottom-right corner meets the preview's.
+        /// Slide the cut-out into the bottom-right corner by aiming **past** it, every
+        /// time — also when Accessibility already reads it flush. One preview point is
+        /// ~5 px of the share, and a frame AX calls flush still sat 1 px short in the
+        /// composite (2026-12-10); pushed past the corner, Zoom clamps it exactly: 0 px.
         func moveToCorner() {
             guard let current = frame(of: cutout) else { return }
-            let wantX = previewRect.maxX - current.width
-            let wantY = previewRect.maxY - current.height
-            guard abs(current.minX - wantX) > 1 || abs(current.minY - wantY) > 1 else { return }
+            let real = CutoutGeometry.realFrame(current)
+            let dx = max(0, previewRect.maxX - real.maxX) + Self.cornerOvershoot
+            let dy = max(0, previewRect.maxY - real.maxY) + Self.cornerOvershoot
             drag(from: CGPoint(x: current.midX, y: current.midY),
-                 to: CGPoint(x: wantX + current.width / 2, y: wantY + current.height / 2))
+                 to: CGPoint(x: current.midX + dx, y: current.midY + dy))
+        }
+
+        /// Move one edge by `delta`. A drag of a few points does not register at all
+        /// (5.5 pt did nothing, 12.5 pt moved the edge 12, 2026-12-10), so a short
+        /// one first goes the other way and comes back the whole distance.
+        func dragEdge(horizontal: Bool, delta: CGFloat) {
+            guard var r = frame(of: cutout) else { return }
+            func grab(_ r: CGRect) -> CGPoint {
+                horizontal ? CGPoint(x: r.minX + 1.5, y: r.midY) : CGPoint(x: r.midX, y: r.minY + 1.5)
+            }
+            var d = delta
+            if abs(d) < Self.minEffectiveDrag {
+                let back: CGFloat = d > 0 ? -Self.preDrag : Self.preDrag
+                let g = grab(r)
+                drag(from: g, to: horizontal ? CGPoint(x: g.x + back, y: g.y) : CGPoint(x: g.x, y: g.y + back))
+                guard let moved = frame(of: cutout) else { return }
+                d += horizontal ? (r.minX - moved.minX) : (r.minY - moved.minY)
+                r = moved
+            }
+            let g = grab(r)
+            drag(from: g, to: horizontal ? CGPoint(x: g.x + d, y: g.y) : CGPoint(x: g.x, y: g.y + d))
         }
 
         var lastRect: CGRect?
@@ -519,21 +529,18 @@ final class ZoomSharePrep {
             guard let afterMove = frame(of: cutout) else { return false }
             rect = afterMove
 
-            // Narrow from the left edge — the right edge stays pinned.
-            if abs(rect.width - targetWidth) > widthTolerance {
-                drag(from: CGPoint(x: rect.minX + 1.5, y: rect.midY),
-                     to: CGPoint(x: previewRect.maxX - targetWidth, y: rect.midY))
+            // Width off the left edge — the right edge stays pinned.
+            let real = CutoutGeometry.realFrame(rect)
+            if !goal.widthOK(real) {
+                dragEdge(horizontal: true, delta: (previewRect.maxX - goal.frameSize.width) - real.minX)
                 guard let updated = frame(of: cutout) else { return false }
                 rect = updated
             }
-
-            // Shorten from the top edge — the bottom edge stays pinned. Without
-            // this the frame stays as tall as Zoom made it while only the width
-            // shrinks, so the 16:9 video is letterboxed inside a squarish box
-            // and a visible gap opens up under Victor's head.
-            if abs(rect.height - targetHeight) > heightTolerance {
-                drag(from: CGPoint(x: rect.midX, y: rect.minY + 1.5),
-                     to: CGPoint(x: rect.midX, y: previewRect.maxY - targetHeight))
+            // Height off the top edge — the bottom edge stays pinned. Too tall and the
+            // 16:9 video is fitted with a band under Victor; this is the one that matters.
+            let real2 = CutoutGeometry.realFrame(rect)
+            if !goal.heightOK(real2) {
+                dragEdge(horizontal: false, delta: (previewRect.maxY - goal.frameSize.height) - real2.minY)
                 guard let updated = frame(of: cutout) else { return false }
                 rect = updated
             }
@@ -548,24 +555,23 @@ final class ZoomSharePrep {
             if let previous = lastRect, previous == rect { break }
             lastRect = rect
 
-            let placed = abs(rect.width - targetWidth) <= widthTolerance
-                && abs(rect.height - targetHeight) <= heightTolerance
-                && abs(rect.maxX - previewRect.maxX) <= edgeTolerance
-                && abs(rect.maxY - previewRect.maxY) <= edgeTolerance
-            if placed {
+            if goal.isPlaced(CutoutGeometry.realFrame(rect)) {
                 Self.recordForFaceShadow(cutout: rect, preview: previewRect)
                 return true
             }
         }
         Self.recordForFaceShadow(cutout: rect, preview: previewRect)
         overlayInfo("ZoomSharePrep: cut-out ended at \(rect) inside preview \(previewRect)"
-                    + " — wanted \(Int(targetWidth))×\(Int(targetHeight)) flush bottom-right")
+                    + " — wanted \(Int(goal.frameSize.width))×\(Int(goal.frameSize.height)) (real frame) flush bottom-right,"
+                    + " wider than 16:9")
         return false
     }
 
-    /// 👤 Where the cut-out really ended, for `FaceShadow` to draw Victor's shadow there.
+    /// 👤 Where Victor's **video** really ended (fitted in the real frame), for
+    /// `FaceShadow` to draw his shadow there.
     private static func recordForFaceShadow(cutout: CGRect, preview: CGRect) {
-        guard let f = FaceShadowFrame.measured(cutout: cutout, preview: preview) else { return }
+        let video = CutoutGeometry.videoRect(in: CutoutGeometry.realFrame(cutout))
+        guard let f = FaceShadowFrame.measured(cutout: video, preview: preview) else { return }
         FaceShadowSettings.measured = f
         overlayInfo("👤 face shadow frame measured: w=\(f.width) right=\(f.right) bottom=\(f.bottom)")
     }
@@ -681,5 +687,72 @@ final class ZoomSharePrep {
         guard let list = find(in: dialog, role: kAXListRole, description: layoutListLabel),
               let button = findButton(in: list, title: layout.rawValue) else { return false }
         return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
+}
+
+/// The geometry of Zoom's camera cut-out in the presenter-layout preview — pure,
+/// so the rules that decide "nothing below Victor" are tested.
+///
+/// Measured 2026-12-10 in Zoom's own "My screen" composite over a magenta Retina
+/// (Victor: *"there is a slight gap below my face … until there is nothing below"*):
+/// - Accessibility reports the cut-out **1 pt inside** its real frame on every
+///   side (the frame drawn in the composite was flush with the share's bottom
+///   while AX read it 1 pt short — no drag could close that "gap");
+/// - Zoom **fits** the 16:9 video inside the frame, centred. A frame even
+///   slightly taller than 16:9 (87×51 real, 1.71) leaves a band top *and*
+///   bottom: 2–3 px of 668 under Victor on the share. A frame slightly
+///   **wider** fills the height, so the video sits on the bottom edge (0 px,
+///   every column), and the side bands are invisible — his background is cut out.
+struct CutoutGeometry {
+    /// The video's width as a fraction of the preview (= Zoom's 16:9 canvas).
+    let videoSize: CGSize
+    /// The real frame to aim for: the video's height, ~5 % wider than 16:9.
+    let frameSize: CGSize
+    let preview: CGRect
+
+    static let videoAspect: CGFloat = 16.0 / 9.0
+    static let axInset: CGFloat = 1
+    static let widen: CGFloat = 1.05
+    /// Flush within this (AX reads whole points).
+    static let edgeSlack: CGFloat = 0.5
+
+    init(preview: CGRect, videoFraction: CGFloat) {
+        self.preview = preview
+        let w = preview.width * videoFraction
+        videoSize = CGSize(width: w, height: w / Self.videoAspect)
+        frameSize = CGSize(width: w * Self.widen, height: w / Self.videoAspect)
+    }
+
+    static func realFrame(_ ax: CGRect) -> CGRect { ax.insetBy(dx: -axInset, dy: -axInset) }
+
+    /// Where Zoom draws the 16:9 video inside a frame: fitted, centred.
+    static func videoRect(in frame: CGRect) -> CGRect {
+        if frame.width / frame.height >= videoAspect {
+            let w = frame.height * videoAspect
+            return CGRect(x: frame.midX - w / 2, y: frame.minY, width: w, height: frame.height)
+        }
+        let h = frame.width / videoAspect
+        return CGRect(x: frame.minX, y: frame.midY - h / 2, width: frame.width, height: h)
+    }
+
+    /// The video fills the frame's height: nothing under Victor.
+    static func fillsHeight(_ frame: CGRect) -> Bool {
+        frame.width / videoAspect >= frame.height + 0.25
+    }
+
+    func widthOK(_ real: CGRect) -> Bool {
+        abs(real.width - frameSize.width) <= max(3, frameSize.width * 0.06)
+    }
+
+    func heightOK(_ real: CGRect) -> Bool {
+        Self.fillsHeight(real) && abs(real.height - frameSize.height) <= max(1.5, frameSize.height * 0.03)
+    }
+
+    func isPlaced(_ real: CGRect) -> Bool {
+        widthOK(real) && heightOK(real)
+            && abs(real.maxX - preview.maxX) <= Self.edgeSlack + 8
+            && real.maxX >= preview.maxX - Self.edgeSlack
+            && abs(real.maxY - preview.maxY) <= Self.edgeSlack + 8
+            && real.maxY >= preview.maxY - Self.edgeSlack
     }
 }

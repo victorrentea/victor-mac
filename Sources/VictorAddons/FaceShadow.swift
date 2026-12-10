@@ -48,25 +48,45 @@ enum FaceShadowMode: String, CaseIterable {
     }
 }
 
-/// Where Zoom's camera frame sits on the shared screen, as fractions of that
-/// screen: `width` of its width, `right` the gap to the right edge (of the
-/// width), `bottom` the gap to the bottom edge (of the height). The height
-/// follows from the camera's 16:9.
+/// Where Zoom's camera frame sits, as fractions of **Zoom's 16:9 canvas**:
+/// `width` of its width, `right` the gap to its right edge (of the width),
+/// `bottom` the gap to its bottom edge (of the height). The height follows
+/// from the camera's 16:9.
+///
+/// The canvas, not the screen (measured 2026-12-10 in Zoom's own "My screen"
+/// composite over a magenta Retina): Zoom composes "As background" on a 16:9
+/// canvas with the shared screen **fitted and centred** in it, and places the
+/// frame on that canvas — the picker's preview *is* that canvas (252×141). On
+/// the 1.55 Retina the canvas is ~258 pt wider than the screen, so the frame
+/// overhangs the Retina's right edge by ~120 pt; the shadow does the same.
 struct FaceShadowFrame: Equatable {
     var width: CGFloat
     var right: CGFloat
     var bottom: CGFloat
 
     static let cameraAspect: CGFloat = 16.0 / 9.0
-    /// `ZoomSharePrep`'s target: a third of the width, flush bottom-right.
+    static let canvasAspect: CGFloat = 16.0 / 9.0
+    /// `ZoomSharePrep`'s target: a third of the canvas, flush bottom-right.
     static let standard = FaceShadowFrame(width: 1.0 / 3.0, right: 0, bottom: 0)
 
-    /// The rectangle on a screen, Cocoa coordinates (bottom-left origin).
+    /// Zoom's canvas around a shared screen: 16:9, the screen fitted and centred.
+    static func canvas(around screen: CGRect) -> CGRect {
+        if screen.width / screen.height < canvasAspect {
+            let w = screen.height * canvasAspect
+            return CGRect(x: screen.midX - w / 2, y: screen.minY, width: w, height: screen.height)
+        }
+        let h = screen.width / canvasAspect
+        return CGRect(x: screen.minX, y: screen.midY - h / 2, width: screen.width, height: h)
+    }
+
+    /// The rectangle for a shared screen, Cocoa coordinates (bottom-left origin).
+    /// It may reach past the screen's edge, exactly as Zoom's frame does.
     func rect(on screen: CGRect) -> CGRect {
-        let w = (width * screen.width).rounded()
+        let canvas = Self.canvas(around: screen)
+        let w = (width * canvas.width).rounded()
         let h = (w / Self.cameraAspect).rounded()
-        return CGRect(x: screen.maxX - right * screen.width - w,
-                      y: screen.minY + bottom * screen.height,
+        return CGRect(x: (canvas.maxX - right * canvas.width - w).rounded(),
+                      y: (canvas.minY + bottom * canvas.height).rounded(),
                       width: w, height: h)
     }
 
@@ -192,6 +212,11 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
     private var tune = Tune()
     private let lock = NSLock()
+    /// Set by `/test/face-shadow?dumpMask=<path>`: the next mask is written there.
+    private var maskDumpPath: String?
+    /// 🎯 A solid colour over the whole Retina, **in** the share (`calibrate.py`
+    /// finds the shared screen and Victor's cut-out in the remote view by it).
+    private var patternPanel: NSPanel?
     private var statFrames = 0
     private var statSegMs = 0.0
     private var statRenderMs = 0.0
@@ -233,10 +258,15 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             hide()
             return
         }
+        // Zoom's frame overhangs the Retina's right edge (its canvas is 16:9): the
+        // panel is clipped to the screen, or the overhang lands on the next monitor.
         let frame = FaceShadowSettings.frame.rect(on: screen.frame)
+        let visible = frame.intersection(screen.frame)
+        guard !visible.isEmpty else { hide(); return }
         let panel = ensurePanel()
-        panel.setFrame(frame, display: false)
-        layout(mode: mode, size: frame.size)
+        panel.setFrame(visible, display: false)
+        layout(mode: mode, frame: CGRect(x: frame.minX - visible.minX, y: frame.minY - visible.minY,
+                                         width: frame.width, height: frame.height))
         if !panel.isVisible {
             panel.orderFrontRegardless()
             overlayInfo("👤 face shadow ON (\(mode.rawValue)) at \(Int(frame.minX)),\(Int(frame.minY)) "
@@ -286,8 +316,10 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return p
     }
 
-    private func layout(mode: FaceShadowMode, size: CGSize) {
-        let bounds = CGRect(origin: .zero, size: size)
+    /// `frame`: Zoom's frame in the panel's own coordinates (it may start left of 0
+    /// or run past the panel's right edge).
+    private func layout(mode: FaceShadowMode, frame bounds: CGRect) {
+        let size = bounds.size
         let inset = FaceShadowSettings.inset
         lock.lock()
         tune.mirror = FaceShadowSettings.mirror
@@ -409,6 +441,9 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         let (shape, glow) = Self.outline(mask: CIImage(cvPixelBuffer: mask), tune: tune, context: ciContext)
         let t2 = CACurrentMediaTime()
+        // 🎯 Calibration: the raw camera-frame mask, unmirrored, as a grey PNG.
+        lock.lock(); let dump = maskDumpPath; maskDumpPath = nil; lock.unlock()
+        if let dump { Self.writeMask(CIImage(cvPixelBuffer: mask), to: dump, context: ciContext) }
 
         lock.lock()
         statFrames += 1; statSegMs += (t1 - t0) * 1000; statRenderMs += (t2 - t1) * 1000
@@ -461,6 +496,42 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         return (context.createCGImage(shape, from: bounds), glow)
     }
 
+    static func writeMask(_ mask: CIImage, to path: String, context: CIContext) {
+        guard let cg = context.createCGImage(mask, from: mask.extent),
+              let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path + ".tmp") as CFURL,
+                                                         "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, cg, nil)
+        guard CGImageDestinationFinalize(dest) else { return }
+        try? FileManager.default.removeItem(atPath: path)
+        try? FileManager.default.moveItem(atPath: path + ".tmp", toPath: path)
+    }
+
+    /// 🎯 Show (hex colour) or remove (nil) the calibration pattern on the Retina.
+    private func setPattern(_ hex: String?) {
+        guard let hex, let v = UInt32(hex, radix: 16),
+              let screen = NSScreen.physical.first(where: \.isBuiltIn) else {
+            patternPanel?.orderOut(nil)
+            patternPanel = nil
+            return
+        }
+        let color = NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                            blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        let p = patternPanel ?? NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                        backing: .buffered, defer: false)
+        // Over every window, the menu bar and the Dock, under the shadow (+ 4).
+        p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.maximumWindow)) + 2)
+        p.ignoresMouseEvents = true
+        p.isOpaque = true
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        p.backgroundColor = color
+        p.setFrame(screen.frame, display: true)
+        p.orderFrontRegardless()
+        patternPanel = p
+    }
+
     // MARK: - Test hook
 
     /// `/test/face-shadow` — every knob, then the state as JSON.
@@ -480,6 +551,8 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         default: break
         }
         lock.unlock()
+        if let v = q["pattern"] { setPattern(v == "0" ? nil : v) }
+        if let path = q["dumpMask"] { lock.lock(); maskDumpPath = path; lock.unlock() }
         // Proof only: let `screencapture` see it. `.none` hides it from every capture.
         if let v = q["capturable"] { ensurePanel().sharingType = v == "1" ? .readOnly : .none }
         if q["calibrate"] == "clear" {
