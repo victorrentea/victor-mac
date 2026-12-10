@@ -2387,6 +2387,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         eventTap.onWheelCropBegin = { at in ScreenshotManager.beginWheelCrop(fromCG: at) }
         eventTap.onWheelCropMove = { at in ScreenshotManager.wheelCropMoved(toCG: at) }
         eventTap.onWheelCropEnd = { ScreenshotManager.wheelCropReleased() }
+        eventTap.onWheelCropToSpotlight = { [weak self] anchor, at in
+            // The crop's own box when it is still up (it may have been ⌘-moved);
+            // else the anchor-to-click rectangle it was drawing.
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            let box = ScreenshotManager.wheelCropHandOff()
+                ?? CGRect(x: min(anchor.x, at.x), y: top - max(anchor.y, at.y),
+                          width: abs(at.x - anchor.x), height: abs(at.y - anchor.y))
+            self?.glassSpotlight.adopt(box: box, atCG: at)
+        }
         eventTap.onOptionScroll = { [weak self] in
             self?.shareZoomHint.optionScrolled()
         }

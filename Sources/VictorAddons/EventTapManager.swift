@@ -136,6 +136,11 @@ class EventTapManager {
     /// already under way from the press (`WheelCropPolicy`). Global CG points.
     /// All called on main.
     var onWheelCropBegin: ((CGPoint) -> Void)?
+    /// 🔦 A right click while a bare wheel drag crops: the crop's box becomes the
+    /// glass spotlight's (`GlassSpotlight.adopt`), the wheel still down resizing
+    /// it. The crop's anchor and the click's position, global CG — the anchor is
+    /// the fallback should the crop overlay have gone before it could hand over.
+    var onWheelCropToSpotlight: ((CGPoint, CGPoint) -> Void)?
     var onWheelCropMove: ((CGPoint) -> Void)?
     var onWheelCropEnd: (() -> Void)?
     /// Whether a dictation holds the microphone. A wheel drag during one is
@@ -264,6 +269,9 @@ private let VK_I: CGKeyCode = 0x22
     private var spotlightDragging = false
     /// The Esc press that took the glass down — its release is swallowed too.
     private var spotlightEscSwallowed = false
+    /// The right click that turned a wheel crop into the glass: its release is
+    /// ours too.
+    private var spotlightRightSwallowed = false
 
     /// 🛞 The bare wheel press being watched for a drag or a hold, and whether
     /// it became a crop. Under a lock because the hold timer reads it from main.
@@ -767,6 +775,34 @@ private let VK_I: CGKeyCode = 0x22
             return nil
         }
 
+        // 🔦 A right click during a bare wheel drag (the crop, `WheelCropPolicy`)
+        // turns it into the glass spotlight — no ⇧, no keyboard (Victor,
+        // 2026-12-10). The crop used to read the right button as "cancel"; now
+        // the click is ours, both halves, and the wheel drag goes on as the
+        // glass's. Not during a dictation: there the wheel drag is Walkie
+        // Talkie's, and so is its right click (the move lock).
+        if type == .rightMouseDown {
+            wheelCropLock.lock()
+            let anchor = wheelCropping ? wheelCropAnchor : nil
+            if anchor != nil {
+                wheelCropPress += 1
+                wheelCropAnchor = nil
+                wheelCropping = false
+            }
+            wheelCropLock.unlock()
+            if let anchor {
+                spotlightDragging = true
+                spotlightRightSwallowed = true
+                let at = event.location
+                overlayInfo("🛞→🔦 right click during the wheel crop: glass spotlight")
+                DispatchQueue.main.async { [weak self] in self?.onWheelCropToSpotlight?(anchor, at) }
+                return nil
+            }
+        } else if type == .rightMouseUp, spotlightRightSwallowed {
+            spotlightRightSwallowed = false
+            return nil
+        }
+
         // 🖱️ Right button held + wheel → ShareZoom (`RightScrollZoom`). The press
         // is withheld, so that no context menu opens over a zoom; a release with
         // no scroll in between sends press + release then. `tapPostEvent` puts
@@ -957,8 +993,8 @@ private let VK_I: CGKeyCode = 0x22
                 return nil
             }
 
-            // 🔦 A bare scroll on the glass zooms its box (`GlassSpotlightZoom`);
-            // in the box it still scrolls the app underneath. Same count and
+            // 🔦 A bare scroll anywhere on the glass's screen, the box included,
+            // zooms its box (`GlassSpotlightZoom`, 2026-12-10). Same count and
             // same direction as the ⌥⇧ zoom just above.
             if zoomFlags.isEmpty, isGlassSpotlightScroll(at: event.location) {
                 if let (delta, source) = zoomScroll(event) {

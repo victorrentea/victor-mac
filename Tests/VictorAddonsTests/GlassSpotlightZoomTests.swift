@@ -53,13 +53,15 @@ final class GlassSpotlightZoomTests: XCTestCase {
         XCTAssertEqual(GlassSpotlightZoom.step(0.05, notches: -3), 0)
     }
 
-    func testUnzoomedOnlyTheGlassTakesTheScroll() {
+    func testUnzoomedTheWholeScreenTakesTheScrollTheBoxIncluded() {
         let hole = CGRect(x: 100, y: 100, width: 200, height: 200)
         XCTAssertTrue(GlassSpotlightZoom.takesScroll(at: CGPoint(x: 500, y: 500), screen: screen, hole: hole, zoomed: false))
-        XCTAssertFalse(GlassSpotlightZoom.takesScroll(at: CGPoint(x: 150, y: 150), screen: screen, hole: hole, zoomed: false),
-                       "in the box the app underneath scrolls")
+        XCTAssertTrue(GlassSpotlightZoom.takesScroll(at: CGPoint(x: 150, y: 150), screen: screen, hole: hole, zoomed: false),
+                      "in the box the wheel zooms too, it no longer scrolls the app underneath (2026-12-10)")
         XCTAssertFalse(GlassSpotlightZoom.takesScroll(at: CGPoint(x: 1500, y: 150), screen: screen, hole: hole, zoomed: false),
                        "another screen")
+        XCTAssertFalse(GlassSpotlightZoom.takesScroll(at: CGPoint(x: 500, y: 500), screen: screen, hole: nil, zoomed: false),
+                       "no box, no zoom")
     }
 
     func testZoomedTheWholeScreenTakesTheScroll() {

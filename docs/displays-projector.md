@@ -635,6 +635,29 @@ crop"* — so it is the crop's gesture, read by the crop's code.
   smaller one comes up as the dashed outline fades. Until 2026-10-20 a drag under 5%
   changed nothing; now only a press that never opened a box (under 2 pt a side,
   `revealsOnRelease` — a ⇧-click) does, leaving no glass or the previous box.
+- **2026-12-10, five changes from one dictation** (Victor, mid-training):
+  - **No keyboard: a right click during a bare wheel drag turns the crop into the glass**
+    (*"I want to be able to do this selection … from a distance without using the keyboard …
+    if I click the right button, then it enters this mode … as if I would have pressed and
+    held shift"*). The bare wheel drag is the ⌃P crop's (`WheelCropPolicy`); the tap swallows
+    both halves of that right click, `CropSelectionOverlay.handOff()` (victor-mac-kit) takes
+    the crop down with nothing filed and returns its box, and `GlassSpotlight.adopt` puts
+    the glass up around it at once, the wheel still down resizing it from the corner under
+    the hand. Until then a right click cancelled the crop. Not during a dictation: there
+    the wheel drag and its right click (the move lock) are Walkie Talkie's.
+  - **The lag** (*"it's laggy"*): every drag event re-rendered a full-screen drawing-handler
+    `maskImage` at Retina density. The cut-out is now a **layer mask on the glass's parent
+    view** (`GlassSpotlightMaskLayer`): four opaque slabs round the box and the feather as a
+    small nine-slice picture drawn once, so a drag event only moves five frames.
+  - **The feather is inside the box** (*"the blur should start from there inwards, not
+    outwards … I'm picking up text above and below"*): outside the box is 100% glass right
+    up to its edge, and the box clears across 20 pt towards its middle (less in a box under
+    40 pt a side). The zoomed picture films just the box now, its mask the exact complement.
+  - **Scroll anywhere on that screen zooms, the box included** (*"I'm still able to scroll
+    through the window that is transparent. I shouldn't be able"*) — `takesScroll`.
+  - **The rest darkens with the zoom** (*"the more I scroll, it gets … almost completely
+    dark"*): a black layer over the glass and under the picture, `maxDim` 0.92 × the
+    smoothstep of the zoom progress. Verified on the right DELL with `?zoom=1`.
 - **The glass** is an `NSVisualEffectView` (`.behindWindow`, `.fullScreenUI`) whose
   `maskImage` is `GlassSpotlightMask`: opaque, clear inside the box, and a smoothstep
   ramp over **20 pt outside** it (40 until 2026-10-20, halved: *"the transitions from glass to full transparency have half the thickness"*) — so nothing inside the box is softened. It is redrawn

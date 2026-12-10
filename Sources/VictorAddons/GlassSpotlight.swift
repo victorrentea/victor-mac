@@ -39,10 +39,17 @@ final class GlassSpotlight {
     /// One under ScreenBrush's drawing canvas, which sits at 29 (read from
     /// `CGWindowListCopyWindowInfo`, 2026-10-04).
     static let windowLevel = 28
-    /// Feather, in points, *outside* the box: everything in the box stays sharp.
-    /// 40 until 2026-10-20, halved at Victor's word (*"the transitions from glass
-    /// to full transparency have half the thickness"*).
+    /// Feather, in points, *inside* the box: everything outside it is glass, all
+    /// the way to the box's edge, and the box clears towards its middle (Victor,
+    /// 2026-12-10: *"the blur should start from there inwards, not outwards … I'm
+    /// picking up text above and below"* — an outward feather let the lines just
+    /// outside the box half-show). 40 outside until 2026-10-20, 20 outside until
+    /// 2026-12-10.
     static let feather: CGFloat = 20
+    /// How dark the rest of the screen gets at full zoom (black over the glass,
+    /// under the picture), rising with the zoom (Victor, 2026-12-10: *"the more I
+    /// scroll, it gets basically almost completely dark"*).
+    static let maxDim: Float = 0.92
     /// A drag puts the glass up *while it is still under way* only once its box
     /// covers this much of the screen, and from then on keeps it up however small
     /// the box gets again — never the whole screen blurred first and the box
@@ -109,6 +116,14 @@ final class GlassSpotlight {
 
     private var panel: SpotlightPanel?
     private var glass: PlainGlassView?
+    /// The glass's parent, whose layer carries the cut-out as a layer mask
+    /// (`GlassSpotlightMaskLayer`): moving a few layers per drag event instead of
+    /// re-rendering a full-screen mask image, which is what made the drag lag
+    /// behind the hand (Victor, 2026-12-10: *"it's laggy"*).
+    private var glassHost: NSView?
+    private let holeMask = GlassSpotlightMaskLayer()
+    /// Black over the glass and under the zoomed picture, `maxDim` at full zoom.
+    private let dim = CALayer()
     private var glassScreen: NSScreen?
     private var screenFrame: CGRect = .zero
 
@@ -241,6 +256,38 @@ final class GlassSpotlight {
         ensureDeco(on: glassScreen)
         startTimer()
         tick()
+    }
+
+    /// **A right click during a bare wheel drag** — the ⌃P crop's
+    /// (`WheelCropPolicy`) — hands its box here: no ⇧, no keyboard at all (Victor,
+    /// 2026-12-10: *"I want to be able to do this selection … from a distance
+    /// without using the keyboard … if I click the right button, then it enters
+    /// this mode … as if I would have pressed and held shift while dragging the
+    /// wheel"*). `box` is the crop's (global Cocoa), taken from
+    /// `CropSelectionOverlay.handOff`; the glass comes up around it at once, and
+    /// the wheel, still down, goes on resizing it from the corner under the hand.
+    func adopt(box: CGRect, atCG point: CGPoint) {
+        let p = Self.cocoa(point)
+        guard let screen = NSScreen.physical.first(where: { NSMouseInRect(NSPoint(x: box.midX, y: box.midY), $0.frame, false) })
+        else { return }
+        if isZoomed { endZoom() }
+        holeBeforeDrag = screenFrame == screen.frame ? hole : nil
+        dragScreen = screen
+        grabbing = false
+        let corner = GlassSpotlightCorners.corner(of: box, near: p, reach: .greatestFiniteMagnitude)
+            ?? CGPoint(x: box.maxX, y: box.minY)
+        let anchor = GlassSpotlightCorners.opposite(corner, in: box)
+        var drag = RegionDrag(anchor: anchor, within: screen.frame, controlArmed: true)
+        drag.regrip(anchor: anchor, free: corner, mouse: p)
+        self.drag = drag
+        dragBox = nil
+        pushed = p
+        revealed = true
+        ensureDeco(on: screen)
+        ensurePanel(on: screen)
+        startTimer()
+        tick()
+        overlayInfo("🔦 glass spotlight: taken over from the wheel crop, \(Int(box.width))×\(Int(box.height))")
     }
 
     func moved(toCG point: CGPoint) {
@@ -534,7 +581,8 @@ final class GlassSpotlight {
         zoomBox = box
         zoom = 0
         lensLive = false
-        let capture = GlassSpotlightZoom.capture(box: box, feather: Self.feather, screen: screenFrame)
+        // The feather is inside the box now, so the box itself is all there is to film.
+        let capture = GlassSpotlightZoom.capture(box: box, feather: 0, screen: screenFrame)
         let l = lens.layer
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -565,8 +613,8 @@ final class GlassSpotlight {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         lens.layer.isHidden = false
+        glassHost?.layer?.mask = nil
         CATransaction.commit()
-        glass.maskImage = nil
         maskedHole = nil
         glass.tune()
         startZoomTimer()
@@ -593,6 +641,7 @@ final class GlassSpotlight {
         CATransaction.setDisableActions(true)
         lens.layer.position = CGPoint(x: c.x - screenFrame.minX, y: c.y - screenFrame.minY)
         lens.layer.transform = CATransform3DMakeScale(s, s, 1)
+        dim.opacity = Self.maxDim * Float(zoom * zoom * (3 - 2 * zoom))
         CATransaction.commit()
         guard zoom == zoomTarget else { return }
         stopZoomTimer()
@@ -616,6 +665,7 @@ final class GlassSpotlight {
         CATransaction.setDisableActions(true)
         lens.layer.isHidden = true
         lens.layer.mask = nil
+        dim.opacity = 0
         CATransaction.commit()
         lensLive = false
         dismissAfterZoomOut = false
@@ -664,7 +714,28 @@ final class GlassSpotlight {
         glass.blendingMode = .behindWindow
         glass.material = .fullScreenUI
         glass.state = .active
-        root.addSubview(glass)
+        // The cut-out is a layer mask on the glass's parent, not `maskImage`: a
+        // full-screen mask image re-rendered on every drag event is what lagged.
+        let glassHost = NSView(frame: root.bounds)
+        glassHost.autoresizingMask = [.width, .height]
+        glassHost.wantsLayer = true
+        glass.frame = glassHost.bounds
+        glassHost.addSubview(glass)
+        holeMask.frame = glassHost.bounds
+        holeMask.reset()
+        glassHost.layer?.mask = holeMask
+        root.addSubview(glassHost)
+
+        // Darkens with the zoom: over the glass, under the picture.
+        let dimHost = NSView(frame: root.bounds)
+        dimHost.autoresizingMask = [.width, .height]
+        dimHost.wantsLayer = true
+        dim.removeFromSuperlayer()
+        dim.backgroundColor = NSColor.black.cgColor
+        dim.frame = dimHost.bounds
+        dim.opacity = 0
+        dimHost.layer?.addSublayer(dim)
+        root.addSubview(dimHost)
 
         // The zoomed picture, over the glass and in the same window, so it fades
         // with it.
@@ -679,6 +750,7 @@ final class GlassSpotlight {
         panel.contentView = root
         self.panel = panel
         self.glass = glass
+        self.glassHost = glassHost
         maskedHole = nil
     }
 
@@ -763,23 +835,19 @@ final class GlassSpotlight {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.outlineFadeSeconds + 0.1, execute: work)
     }
 
-    /// Cut `box` (global Cocoa) out of the glass.
+    /// Cut `box` (global Cocoa) out of the glass: a few layers moved
+    /// (`GlassSpotlightMaskLayer`), cheap enough for every drag event.
     private func apply(hole box: CGRect) {
         hole = box
-        guard let glass, maskedHole != box else { return }
+        guard let glass, let host = glassHost?.layer, maskedHole != box else { return }
         maskedHole = box
         let local = box.offsetBy(dx: -screenFrame.minX, dy: -screenFrame.minY)
-        // A drawing-handler image, not a bitmap: `NSVisualEffectView` reads a
-        // bitmap mask's pixels as backing pixels whatever size the `NSImage`
-        // claims, so on Retina the mask came out at half size, pinned to the
-        // top-right — the hole up, right of and smaller than the drag
-        // (2026-10-04). A handler is drawn at whatever density the view asks for.
-        let size = screenFrame.size
-        glass.maskImage = NSImage(size: size, flipped: false) { _ in
-            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            GlassSpotlightMask.draw(in: ctx, canvas: size, hole: local, feather: Self.feather)
-            return true
-        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if host.mask !== holeMask { host.mask = holeMask }
+        holeMask.frame = host.bounds
+        holeMask.set(hole: local, feather: Self.feather, scale: glassScreen?.backingScaleFactor ?? 2)
+        CATransaction.commit()
         glass.tune()
     }
 
@@ -993,16 +1061,25 @@ final class GlassSpotlightCursors {
 @_silgen_name("CGSSetConnectionProperty")
 private func CGSSetConnectionProperty(_ cid: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> Int32
 
-/// The glass's alpha: opaque everywhere, clear inside the box, and a smooth
-/// ramp across `feather` points *outside* it. Pure, so it is tested by reading
-/// pixels back rather than by looking at a screen.
+/// The glass's alpha: opaque everywhere outside the box, right up to its edge,
+/// and inside it a smooth ramp across `feather` points to clear (Victor,
+/// 2026-12-10: *"the blur should start from there inwards, not outwards"*).
+/// Pure, so it is tested by reading pixels back rather than by looking at a screen.
 enum GlassSpotlightMask {
+    /// How deep the ramp reaches into `hole`: `feather`, or less in a box too
+    /// small for it, so the two sides never cross.
+    static func depth(hole: CGRect, feather: CGFloat) -> CGFloat {
+        max(0, min(feather, hole.width / 2, hole.height / 2))
+    }
+
     /// An alpha-only image of `canvas` (points, y up), at `scale` pixels a point —
-    /// what the tests read back; the glass itself draws straight into its mask.
+    /// what the tests read back, and the feather's nine-slice picture
+    /// (`GlassSpotlightMaskLayer`).
     ///
-    /// `inverted` is the zoomed picture's own mask (`GlassSpotlightZoom`): opaque in
-    /// the box, fading out across the feather — the cut-out's exact complement, so
-    /// the picture laid over unbroken glass looks like the hole it replaces.
+    /// `inverted` is the zoomed picture's own mask (`GlassSpotlightZoom`): clear
+    /// outside the box, rising across the feather to opaque — the cut-out's exact
+    /// complement, so the picture laid over unbroken glass looks like the hole it
+    /// replaces.
     static func image(canvas: CGSize, hole: CGRect, feather: CGFloat, scale: CGFloat = 1,
                       inverted: Bool = false) -> CGImage? {
         let width = max(1, Int((canvas.width * scale).rounded(.up)))
@@ -1016,27 +1093,95 @@ enum GlassSpotlightMask {
     }
 
     /// The mask's alpha into `ctx`, in points, `steps` rings across the feather.
-    /// Opaque past the feather: a lighter glass (0.75, tried 2026-10-04) let the
+    /// Opaque outside the box: a lighter glass (0.75, tried 2026-10-04) let the
     /// sharp text through enough to read it — *"trebuie să fie greu de citit"*.
     static func draw(in ctx: CGContext, canvas: CGSize, hole: CGRect, feather: CGFloat, steps: Int = 64,
                      inverted: Bool = false) {
         ctx.setBlendMode(.copy)
         ctx.setFillColor(gray: 0, alpha: inverted ? 0 : 1)
         ctx.fill(CGRect(origin: .zero, size: canvas))
-        // Concentric rounded rects from the feather's outer edge in to the box,
+        guard hole.width > 0, hole.height > 0 else { return }
+        let depth = self.depth(hole: hole, feather: feather)
+        // Concentric rects from the box's edge in to the feather's inner edge,
         // each one *replacing* the alpha under it (`.copy`): one step a point,
         // too fine to band. Smoothstep, so the ramp has no visible start or end.
-        let steps = max(1, min(64, steps))
+        // The outermost ring is the box itself, sharp-cornered; the inner ones
+        // round off as they go in.
+        let steps = depth > 0 ? max(1, min(64, steps)) : 0
         for i in 0...steps {
-            let f = CGFloat(steps - i) / CGFloat(steps)        // 1 at the outer edge → 0 at the box
+            let f = steps == 0 ? 0 : CGFloat(steps - i) / CGFloat(steps)   // 1 at the box's edge → 0 inside
             let glass = f * f * (3 - 2 * f)
             let alpha = inverted ? 1 - glass : glass
-            let rect = hole.insetBy(dx: -feather * f, dy: -feather * f)
+            let inset = depth * (1 - f)
+            let rect = hole.insetBy(dx: inset, dy: inset)
             guard rect.width > 0, rect.height > 0 else { continue }
-            let radius = min(feather * f, rect.width / 2, rect.height / 2)
+            let radius = min(inset, rect.width / 2, rect.height / 2)
             ctx.setFillColor(gray: 0, alpha: alpha)
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
             ctx.fillPath()
         }
+    }
+}
+
+/// The glass's mask as layers, cheap to move on every drag event: four opaque
+/// slabs around the box, and over the box its feather — `GlassSpotlightMask`'s
+/// ramp drawn once into a small picture and stretched nine-slice, so only its
+/// frame changes as the box does. Re-drawn only when the feather's depth does (a
+/// box under 40 pt a side) or the screen's scale. Replaced a full-screen
+/// `maskImage` re-rendered per event, which lagged the box behind the hand
+/// (2026-12-10).
+final class GlassSpotlightMaskLayer: CALayer {
+    private let slabs = (0..<4).map { _ in CALayer() }
+    private let rim = CALayer()
+    private var rimDepth: CGFloat = -1
+    private var rimScale: CGFloat = 0
+
+    override init() {
+        super.init()
+        for slab in slabs {
+            slab.backgroundColor = CGColor(gray: 0, alpha: 1)
+            addSublayer(slab)
+        }
+        addSublayer(rim)
+    }
+
+    override init(layer: Any) { super.init(layer: layer) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// No hole: all glass.
+    func reset() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        slabs[0].frame = bounds
+        for slab in slabs.dropFirst() { slab.frame = .zero }
+        rim.frame = .zero
+        CATransaction.commit()
+    }
+
+    /// `hole` in this layer's own points (y up). Call inside a transaction with
+    /// actions off.
+    func set(hole: CGRect, feather: CGFloat, scale: CGFloat) {
+        let b = bounds
+        slabs[0].frame = CGRect(x: b.minX, y: b.minY, width: b.width, height: max(0, hole.minY - b.minY))
+        slabs[1].frame = CGRect(x: b.minX, y: hole.maxY, width: b.width, height: max(0, b.maxY - hole.maxY))
+        slabs[2].frame = CGRect(x: b.minX, y: hole.minY, width: max(0, hole.minX - b.minX), height: hole.height)
+        slabs[3].frame = CGRect(x: hole.maxX, y: hole.minY, width: max(0, b.maxX - hole.maxX), height: hole.height)
+        let depth = GlassSpotlightMask.depth(hole: hole, feather: feather).rounded(.down)
+        if depth != rimDepth || scale != rimScale {
+            rimDepth = depth
+            rimScale = scale
+            if depth > 0 {
+                // The ramp around a 2 pt clear middle, which is what stretches.
+                let side = 2 * depth + 2
+                let canvas = CGSize(width: side, height: side)
+                rim.contents = GlassSpotlightMask.image(canvas: canvas, hole: CGRect(origin: .zero, size: canvas),
+                                                        feather: depth, scale: scale)
+                rim.contentsScale = scale
+                rim.contentsCenter = CGRect(x: depth / side, y: depth / side, width: 2 / side, height: 2 / side)
+            } else {
+                rim.contents = nil
+            }
+        }
+        rim.frame = hole
     }
 }

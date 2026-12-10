@@ -1,8 +1,8 @@
 import XCTest
 @testable import VictorAddons
 
-/// 🔦 The glass's mask, read back pixel by pixel: clear in the box, opaque past
-/// the feather, a ramp between — and the right way up (a CGImage's first row is
+/// 🔦 The glass's mask, read back pixel by pixel: opaque outside the box, clear in
+/// its middle, a ramp inwards from its edge between — and the right way up (a CGImage's first row is
 /// its top, the canvas counts y up from the bottom).
 final class GlassSpotlightMaskTests: XCTestCase {
 
@@ -18,26 +18,32 @@ final class GlassSpotlightMaskTests: XCTestCase {
         return data[row * image.bytesPerRow + x]
     }
 
-    func testTheBoxIsClearRightUpToItsEdge() {
-        XCTAssertEqual(alpha(atX: 100, y: 80), 0, "middle of the box")
-        XCTAssertEqual(alpha(atX: 51, y: 41), 0, "just inside its corner — the feather is outside the box")
-        XCTAssertEqual(alpha(atX: 148, y: 118), 0)
+    func testTheMiddleOfTheBoxIsClear() {
+        XCTAssertEqual(alpha(atX: 100, y: 80), 0, "middle of the box, 40 pt in from every side")
     }
 
-    func testEverythingPastTheFeatherIsGlass() {
+    /// 2026-12-10: everything outside the box is glass right up to its edge — an
+    /// outward feather let the lines just above and below the box half-show.
+    func testEverythingOutsideTheBoxIsGlassRightUpToItsEdge() {
         XCTAssertEqual(alpha(atX: 390, y: 290), 255, "far corner")
-        XCTAssertEqual(alpha(atX: 100, y: 170), 255, "above the box, past the feather")
-        XCTAssertEqual(alpha(atX: 200, y: 80), 255, "right of the box, past the feather")
+        XCTAssertEqual(alpha(atX: 100, y: 121), 255, "1 pt above the box")
+        XCTAssertEqual(alpha(atX: 100, y: 38), 255, "1 pt below the box")
+        XCTAssertEqual(alpha(atX: 151, y: 80), 255, "1 pt right of the box")
     }
 
-    func testTheEdgeRampsInsteadOfCutting() {
-        let near = alpha(atX: 160, y: 80)    // 10 pt out
-        let mid = alpha(atX: 170, y: 80)     // 20 pt out
-        let far = alpha(atX: 182, y: 80)     // 32 pt out
-        XCTAssertGreaterThan(near, 0)
-        XCTAssertLessThan(near, mid)
-        XCTAssertLessThan(mid, far)
-        XCTAssertLessThan(far, 255)
+    func testTheFeatherRampsInwardsFromTheEdge() {
+        let edge = alpha(atX: 148, y: 80)    // 2 pt in from the right edge
+        let near = alpha(atX: 142, y: 80)    // 8 pt in
+        let mid = alpha(atX: 135, y: 80)     // 15 pt in
+        XCTAssertGreaterThan(edge, near)
+        XCTAssertGreaterThan(near, mid)
+        XCTAssertGreaterThan(mid, 0)
+        XCTAssertGreaterThan(edge, 200, "nearly glass at the edge")
+    }
+
+    func testABoxThinnerThanTwoFeathersClearsOnlyAlongItsMiddle() {
+        XCTAssertEqual(GlassSpotlightMask.depth(hole: CGRect(x: 0, y: 0, width: 300, height: 30), feather: 20), 15)
+        XCTAssertEqual(GlassSpotlightMask.depth(hole: hole, feather: 20), 20)
     }
 
     func testTheMaskIsTheCanvasSizeAtOnePixelAPoint() {
@@ -57,7 +63,7 @@ final class GlassSpotlightMaskTests: XCTestCase {
         let glass = GlassSpotlightMask.image(canvas: canvas, hole: hole, feather: feather)!
         let picture = GlassSpotlightMask.image(canvas: canvas, hole: hole, feather: feather, inverted: true)!
         let g = glass.dataProvider!.data! as Data, p = picture.dataProvider!.data! as Data
-        for (x, y) in [(100, 80), (390, 290), (160, 80), (175, 80), (60, 130)] {
+        for (x, y) in [(100, 80), (390, 290), (148, 80), (135, 80), (60, 130)] {
             let row = glass.height - 1 - y
             let sum = Int(g[row * glass.bytesPerRow + x]) + Int(p[row * picture.bytesPerRow + x])
             XCTAssertEqual(sum, 255, accuracy: 2, "(\(x), \(y))")

@@ -61,14 +61,14 @@ enum GlassSpotlightZoom {
     }
 
     /// Whether a bare scroll at `point` is the zoom's. Any one coordinate system,
-    /// as long as all three agree (the tap passes CG). Unzoomed, only on the glass
-    /// — the box scrolls the app under it, as it always did; zoomed, anywhere on
-    /// that screen, since the box is under glass by then.
+    /// as long as all three agree (the tap passes CG). **Anywhere on the glass's
+    /// screen, the box included** (Victor, 2026-12-10: *"I'm still able to scroll
+    /// through the window that is transparent. I shouldn't be able … scroll up and
+    /// down should only zoom"*) — until then the box scrolled the app under it.
+    /// Only while there is a box: a glass on its way out takes nothing.
     static func takesScroll(at point: CGPoint, screen: CGRect?, hole: CGRect?, zoomed: Bool) -> Bool {
         guard let screen, screen.contains(point) else { return false }
-        if zoomed { return true }
-        guard let hole else { return false }
-        return !hole.contains(point)
+        return zoomed || hole != nil
     }
 }
 

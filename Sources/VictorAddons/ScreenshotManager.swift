@@ -200,6 +200,9 @@ enum ScreenshotManager {
 
     static func wheelCropMoved(toCG point: CGPoint) { CropSelectionOverlay.dragMoved(toCG: point) }
     static func wheelCropReleased() { CropSelectionOverlay.endDrag() }
+    /// 🔦 The crop's box goes to the glass spotlight, nothing filed (a right
+    /// click during the wheel drag — `GlassSpotlight.adopt`). Global Cocoa.
+    static func wheelCropHandOff() -> NSRect? { CropSelectionOverlay.handOff() }
 
     /// The selection → the dated file and the clipboard; nil (Esc, a right
     /// click, a box too small) leaves both untouched.
