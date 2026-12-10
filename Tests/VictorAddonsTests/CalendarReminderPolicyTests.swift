@@ -81,6 +81,6 @@ final class CalendarReminderPolicyTests: XCTestCase {
         XCTAssertEqual(P.openURL(events[1]).absoluteString, "https://calendar.google.com/calendar/r")
         let odd = P.Event(id: "z", title: "x", start: Date(), link: "javascript:alert(1)")
         XCTAssertEqual(P.openURL(odd).absoluteString, "https://calendar.google.com/calendar/r")
-        XCTAssertTrue(BottomLeftBanner.autoOnTop(click: .dismiss), "Open Calendar sits over Dismiss")
+        XCTAssertTrue(BottomLeftBanner.autoOnTop(click: .dismiss), "Open sits over Dismiss")
     }
 }
