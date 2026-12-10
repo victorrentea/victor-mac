@@ -92,6 +92,9 @@ enum CommandControlShortcuts {
         34: "xi",        // I — 🐼 the panda, the elephant's twin from the right
                          // half of the screen, on the key next to it. Named
                          // after the man like "trump", for the same reason.
+        33: "putin",     // [ — 🐻 the bear, the third leader: it walks in from the
+                         // right and stops dead centre, between the twins
+                         // (2026-12-10). Named after the man, like the other two.
         // N (key 45) is drawn from `artworkNames` below: it opens the "notes"
         // Google Doc, and the Docs mark says that faster than any word could.
         35: "prompt",    // P — the selection goes to the notes as an agent PROMPT,
@@ -179,6 +182,7 @@ enum CommandControlShortcuts {
                   // selection, this one lands on the participants' screens.
         32: "🐘",  // U — the word names the man, the mark names what appears
         34: "🐼",  // I — same, for the twin
+        33: "🐻",  // [ — same, for the third leader
         12: "👋",  // Q — the wave itself. NOT P's 🤖: that stamp means "this text
                   // is going to the room as a prompt", and the same mark on a key
                   // that only animates would blur the two apart at a glance.
