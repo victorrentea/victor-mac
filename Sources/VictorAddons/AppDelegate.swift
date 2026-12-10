@@ -100,7 +100,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// ☕ The voted countdown to the break, in the 🧠 slot of the menu bar.
     private let untilBreak = UntilBreakCountdown()
     /// ☕ The countdown's badge where the menu bar would be, on screens a slide show took it from.
-    private let untilBreakStandIn = UntilBreakMenuBarStandIn()
+    private let slotStandIn = MenuBarSlotStandIn()
     /// Drives Whisper purely off the power source: on AC → transcribe, on
     /// battery → pause. No schedule, no manual start/stop.
     private var transcriptionController: TranscriptionController?
@@ -1381,11 +1381,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestBreakUntilTip = { [weak self] in
             self?.brainBattery?.showCountdownTipForTest() ?? false
         }
-        // /test/break/until/standin[?force=<displayID>|off] — the ☕ stand-in's decision per display.
+        // /test/break/until/standin[?force=<displayID>|off] — the 🧠 slot stand-in's decision per display.
         tabletServer?.onTestBreakUntilStandIn = { [weak self] query in
             guard let self else { return "{\"error\":\"unavailable\"}" }
-            if let f = query["force"] { self.untilBreakStandIn.forcedBarless = UInt32(f) }
-            let data = (try? JSONSerialization.data(withJSONObject: self.untilBreakStandIn.snapshot, options: [.sortedKeys])) ?? Data()
+            if let f = query["force"] { self.slotStandIn.forcedBarless = UInt32(f) }
+            let data = (try? JSONSerialization.data(withJSONObject: self.slotStandIn.snapshot, options: [.sortedKeys])) ?? Data()
             return String(data: data, encoding: .utf8) ?? "{}"
         }
         tabletServer?.onTestBreakUntil = { [weak self] in
@@ -1902,14 +1902,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         untilBreak.render = { [weak self, weak brainBattery] face in
             guard let self else { return }
             brainBattery?.showCountdown(face, menu: self.untilBreak.menu)
-            self.untilBreakStandIn.render(face)
         }
         brainBattery.onCountdownTogglePause = { [weak self] in self?.untilBreak.togglePause() }
-        // No menu bar (a slide show took it): the same badge, ⏸/▶ and menu, at the slot's place.
-        untilBreakStandIn.onTogglePause = { [weak self] in self?.untilBreak.togglePause() }
-        untilBreakStandIn.menu = { [weak self] in self?.untilBreak.menu }
-        untilBreakStandIn.slotFrame = { [weak brainBattery] in brainBattery?.slotWindowFrame }
-        untilBreakStandIn.isSharing = { [weak self] in self?.shareWatch.isSharing ?? false }
+        // No menu bar (a slide show, a full-screen app): the 🧠 slot as it is now —
+        // battery, break or countdown, with its buttons and menu — at the slot's place.
+        slotStandIn.content = { [weak brainBattery] in brainBattery?.slotContent }
+        slotStandIn.onPart = { [weak brainBattery] part in brainBattery?.pressFromStandIn(part) }
+        slotStandIn.menu = { [weak brainBattery] in brainBattery?.currentSlotMenu }
+        slotStandIn.slotFrame = { [weak brainBattery] in brainBattery?.slotWindowFrame }
+        slotStandIn.isSharing = { [weak self] in self?.shareWatch.isSharing ?? false }
+        brainBattery.onSlotDrawn = { [weak self] in self?.slotStandIn.slotChanged() }
+        slotStandIn.start()
         // Zero: a gong, and the ☕️ Break menu opens to pick the break's length —
         // the usual watch follows from there.
         untilBreak.onExpired = { [weak self] in

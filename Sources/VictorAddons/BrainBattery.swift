@@ -424,6 +424,13 @@ enum BreakSlotMenu {
 /// 🧠 Show Brain Battery is ticked (default on) — and even then only from the
 /// end of a break until 3 h after it (`BrainEnergy.staleAfter`); the next
 /// break's end brings it back.
+/// What the 🧠 slot shows right now — copied by `MenuBarSlotStandIn` when the bar is gone.
+enum BrainSlotContent: Equatable {
+    case battery(BrainEnergy.State, blinkOn: Bool)
+    /// The framed `☕ 04:15` of a break (`stop`) or the `→☕ 9:42` countdown to one.
+    case badge(title: String, paused: Bool, stop: Bool, flash: Bool)
+}
+
 final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     private let breakEndedAt: () -> Date?
     private var statusItem: NSStatusItem?
@@ -575,10 +582,29 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     /// The slot's own window (global coordinates) while it is on the bar — the
-    /// ☕ stand-in (`UntilBreakMenuBarStandIn`) copies its x when the bar is gone.
+    /// stand-in (`MenuBarSlotStandIn`) copies its x when the bar is gone.
     var slotWindowFrame: NSRect? {
         guard let item = statusItem, item.isVisible else { return nil }
         return item.button?.window?.frame
+    }
+
+    /// Called after every draw of the slot, and when it leaves the bar.
+    var onSlotDrawn: (() -> Void)?
+
+    /// What the slot shows, nil while it is off the bar (hidden, unticked, stale).
+    var slotContent: BrainSlotContent? {
+        guard let item = statusItem, item.isVisible else { return nil }
+        if let b = badge { return .badge(title: b.title, paused: b.paused, stop: b.stop, flash: b.flash) }
+        return .battery(state, blinkOn: blinkOn)
+    }
+
+    /// The menu the slot opens now: the countdown's while it counts, else the 🧠 one.
+    var currentSlotMenu: NSMenu? { countdown != nil ? countdownMenu : menu }
+
+    /// ⏸/▶ or ⏹ pressed on the stand-in: what the bar's own buttons do.
+    func pressFromStandIn(_ part: BreakSlotIcon.Part) {
+        guard badge != nil, part != .badge else { return }
+        pressBreakPart(part)
     }
 
     private func syncItem() {
@@ -595,6 +621,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
             setPingField("")
+            onSlotDrawn?()
         }
         refresh()
     }
@@ -729,6 +756,11 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     }
 
     private func draw() {
+        drawSlot()
+        onSlotDrawn?()
+    }
+
+    private func drawSlot() {
         guard let item = statusItem else { return }
         if let countdown, let button = item.button {
             // Like the break below: no menu on the item, so ⏸/▶ acts on the first

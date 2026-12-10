@@ -353,7 +353,7 @@ case testTerminalFont
     var onTestBreakUntil: (() -> Void)?
     var onTestBreakUntilTip: (() -> Bool)?
     var onTestBreakUntilCancel: (() -> Void)?
-    /// `/test/break/until/standin` — `UntilBreakMenuBarStandIn.snapshot`.
+    /// `/test/break/until/standin` — `MenuBarSlotStandIn.snapshot`.
     var onTestBreakUntilStandIn: (([String: String]) -> String)?
     var onTestBreakClose: (() -> Void)?
     var onTestBreakPicker: ((String?) -> Void)?
