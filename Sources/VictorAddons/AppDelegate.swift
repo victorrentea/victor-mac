@@ -174,6 +174,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var callAudioTap: AnyObject?  // CallAudioTap, macOS 14.2+
     /// 📡 Zoom or Teams screen share, debounced — switches the 🎙️ voice meter.
     private let shareWatch = MeetingShareWatch()
+    /// 👤 Victor's shadow on the Retina where Zoom composites him over the share.
+    private let faceShadow = FaceShadow()
     /// 📡 The screen-share menu bar item — every share/projector row, out of 💬.
     private let screenShareMenu = ScreenShareMenu()
     /// 🕰️ The participants' time under the menu bar clock (today's ☕️ country).
@@ -975,7 +977,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // 🪞 Victor Mirror's silhouette sits above 🔎 ShareZoom, which must not film
         // it. Another process since 2026-10-26: the ids arrive over HTTP on every
         // change, and are asked for once here in case it changed while we were down.
-        shareZoom.alsoExcluded = { [weak self] in self?.mirrorExcluded ?? [] }
+        shareZoom.alsoExcluded = { [weak self] in
+            guard let self else { return [] }
+            return self.mirrorExcluded + self.faceShadow.windowIDs
+        }
+        faceShadow.onWindowsChanged = { [weak self] in self?.shareZoom.refreshExclusions() }
         tabletServer?.onMirrorExclusions = { [weak self] ids in self?.setMirrorExcluded(ids) }
         MirrorProxy.fetchExclusions { ids in DispatchQueue.main.async { [weak self] in self?.setMirrorExcluded(ids) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in MainActor.assumeIsolated { self?.sidebarIcons.start() } }
@@ -1547,6 +1553,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestZoomShare = { [weak self] in
             self?.zoomSharePrep?.testSnapshotJSON() ?? "{\"error\":\"unavailable\"}"
         }
+        // /test/face-shadow?mode=&force=1|0|auto&screen=ext&mirror=&inset=&fps=&quality=&w=&right=&bottom=&calibrate=clear
+        tabletServer?.onTestFaceShadow = { [weak self] query in
+            self?.faceShadow.handleTest(query) ?? "{\"error\":\"unavailable\"}"
+        }
         // /test/retina-cap?meeting=1|0&on=1|0 — 🎞️ pretend Zoom/Teams started or
         // quit; `on` is the menu tick.
         tabletServer?.onTestRetinaCap = { [weak self] query in
@@ -2101,6 +2111,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         retinaShareRes.apply()
         shareWatch.onChange = { [weak self] sharing in
             VoiceMeter.shared.setSharing(sharing)
+            if let self { self.faceShadow.setZoomSharing(sharing && self.shareWatch.lastRaw.zoom) }
             self?.retinaShareRes.sharing = sharing
             self?.screenShareMenu.refresh()
             // 🎥 A Zoom share just started: lay the meeting out again (ticked row in 📡).
@@ -2113,6 +2124,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         VoiceRoutes.share = shareWatch
         shareWatch.start()
+        screenShareMenu.onFaceShadowMode = { [weak self] in self?.faceShadow.apply() }
+        faceShadow.start()
         // 📡 On the bar while a screen is plugged in, Zoom/Teams runs or a share is live.
         screenShareMenu.start()
 

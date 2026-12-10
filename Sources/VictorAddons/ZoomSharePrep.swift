@@ -552,11 +552,22 @@ final class ZoomSharePrep {
                 && abs(rect.height - targetHeight) <= heightTolerance
                 && abs(rect.maxX - previewRect.maxX) <= edgeTolerance
                 && abs(rect.maxY - previewRect.maxY) <= edgeTolerance
-            if placed { return true }
+            if placed {
+                Self.recordForFaceShadow(cutout: rect, preview: previewRect)
+                return true
+            }
         }
+        Self.recordForFaceShadow(cutout: rect, preview: previewRect)
         overlayInfo("ZoomSharePrep: cut-out ended at \(rect) inside preview \(previewRect)"
                     + " — wanted \(Int(targetWidth))×\(Int(targetHeight)) flush bottom-right")
         return false
+    }
+
+    /// 👤 Where the cut-out really ended, for `FaceShadow` to draw Victor's shadow there.
+    private static func recordForFaceShadow(cutout: CGRect, preview: CGRect) {
+        guard let f = FaceShadowFrame.measured(cutout: cutout, preview: preview) else { return }
+        FaceShadowSettings.measured = f
+        overlayInfo("👤 face shadow frame measured: w=\(f.width) right=\(f.right) bottom=\(f.bottom)")
     }
 
     /// A human-shaped drag: press, move in steps, release. One jump from press to

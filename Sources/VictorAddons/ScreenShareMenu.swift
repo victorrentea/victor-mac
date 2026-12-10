@@ -84,6 +84,8 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     var onToggleRetinaCap: (() -> Void)?
     /// 🔻 Retina Default while sharing ticked/unticked: switch or give the resolution back now.
     var onToggleRetinaShareRes: (() -> Void)?
+    /// 👤 Face shadow mode picked: draw, switch or take it away now.
+    var onFaceShadowMode: (() -> Void)?
     /// Whether Zoom/Teams is sharing right now (`MeetingShareWatch.isSharing`).
     var isSharing: (() -> Bool)?
 
@@ -301,6 +303,21 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
             icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
             tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
+        // 👤 Off / Silhouette / Box: one submenu, the choice in the parent's title.
+        let shadowMode = FaceShadowSettings.mode
+        let shadow = NSMenuItem(title: "\(Self.faceShadowTitle): \(shadowMode.title)", action: nil, keyEquivalent: "")
+        shadow.image = MenuBarManager.emojiIcon("👤")
+        shadow.toolTip = "While Zoom shares the Retina, a faint shadow of you on the Retina where the room sees you cut out. Silhouette reads the camera (about 8 fps); Box is a plain rectangle, no camera."
+        let sub = NSMenu()
+        for mode in FaceShadowMode.allCases {
+            let item = NSMenuItem(title: mode.title, action: #selector(faceShadowModeAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = mode == shadowMode ? .on : .off
+            sub.addItem(item)
+        }
+        shadow.submenu = sub
+        menu.addItem(shadow)
         add(MenuBarManager.ticked(Self.teamsShareSoundTitle, TeamsShareSoundSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🔊"), action: #selector(toggleTeamsShareSoundAction),
             tip: "When Teams' Share content flyout opens, tick Include sound. Untick it by hand and it stays off until the flyout is reopened.")
@@ -362,6 +379,11 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     @objc private func togglePptPresenterAction() { PowerPointPresenterSettings.isEnabled.toggle() }
     /// Notifies nobody: `ZoomSharePrep` reads the setting on each scan.
     @objc private func toggleZoomSharePrepAction() { ZoomSharePrepSettings.isEnabled.toggle() }
+    @objc private func faceShadowModeAction(_ sender: NSMenuItem) {
+        guard let mode = (sender.representedObject as? String).flatMap(FaceShadowMode.init) else { return }
+        FaceShadowSettings.mode = mode
+        onFaceShadowMode?()
+    }
     @objc private func toggleAutoLayoutZoomAction() { ZoomAutoLayoutSettings.isEnabled.toggle() }
     @objc private func toggleTeamsShareSoundAction() { TeamsShareSoundSettings.isEnabled.toggle() }
     /// Acts on the tick: a capped Retina is given back now.
@@ -379,6 +401,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let virtualDesktopAutoTitle = "Auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
+    static let faceShadowTitle = "Face Shadow"
     static let retinaCapTitle = "Retina 60 Hz in Zoom/Teams"
     static let retinaShareResTitle = "Retina 1728×1117 while sharing"
     static let teamsShareSoundTitle = "Teams Share with Sound"

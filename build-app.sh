@@ -108,7 +108,7 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>NSAudioCaptureUsageDescription</key>
     <string>Victor Mac listens to Zoom and Teams during a call so the transcript knows which words came from the other side.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Victor Mac cuts you out of the camera picture for the 🪞 Virtual Desktop share.</string>
+    <string>Victor Mac reads your outline from the camera to draw your 👤 shadow on the Retina while Zoom shares it.</string>
     <key>NSAccessibilityUsageDescription</key>
     <string>Victor Mac needs accessibility access for keyboard shortcuts and clipboard monitoring.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
