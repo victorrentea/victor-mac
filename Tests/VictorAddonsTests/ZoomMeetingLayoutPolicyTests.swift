@@ -40,7 +40,8 @@ final class ZoomMeetingLayoutPolicyTests: XCTestCase {
         XCTAssertEqual(f.participants.maxY, f.chat.minY)
         XCTAssertEqual(f.chat.maxY, usable.maxY)
         XCTAssertEqual(f.chat.maxX, usable.maxX)
-        XCTAssertEqual(f.chat.height, 380)
+        XCTAssertEqual(f.chat.height, 528)          // half of 1055, rounded
+        XCTAssertEqual(f.participants.height, 527)
     }
 
     /// Zoom refused a chat shorter than 435 pt (2026-10-28): the chat keeps its

@@ -13,10 +13,11 @@ enum ZoomMeetingLayoutPolicy {
     /// wide enough for a name + mic/camera icons, and for a chat line to wrap
     /// at a readable length.
     static let columnWidth: CGFloat = 360
-    /// Chat's share of the column's height, bottom part. Also from the hand-made
-    /// layout (378 of 1055): enough for four or five messages while Participants
-    /// keeps room for ~10 rows.
-    static let chatHeightFraction: CGFloat = 0.36
+    /// Chat's share of the column's height, bottom part: exactly half, Participants
+    /// the top half (Victor, 2026-12-10). It was 0.36 from the hand-made layout of
+    /// 2026-09-29 (378 of 1055), but Zoom held the chat to ≥435 pt anyway and the
+    /// chat is what gets read during a session.
+    static let chatHeightFraction: CGFloat = 0.5
 
     struct Frames: Equatable {
         let meeting: CGRect
