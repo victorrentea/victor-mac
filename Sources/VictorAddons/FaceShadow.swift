@@ -25,11 +25,10 @@ import Vision
 /// from the remote side once.
 ///
 /// **What shape.** Zoom's own cut-out is never shown locally, so the outline
-/// comes from our own read of the same camera: Vision person segmentation,
-/// `.fast` at ~8 fps by default, eroded inward (`inset`, a fraction of the
-/// frame's height) so a mismatch with Zoom's segmentation never shows as a gap
-/// around Victor, then softened, with Mirror's inner glow so the shadow still
-/// reads on a black slide. The device format is re-pinned, never changed, so
+/// comes from our own read of the same camera: Vision person segmentation with
+/// 🪞 Mirror's original recipe (`Tune`), plus Mirror's inner glow so the shadow
+/// still reads on a black slide; `inset` can pull it inward (a fraction of the
+/// frame's height, off by default). The device format is re-pinned, never changed, so
 /// the meeting's feed is untouched; frames are scaled by the output.
 ///
 /// **Box** is the fallback: the same frame as a rounded 20 % rectangle, no
@@ -128,7 +127,7 @@ enum FaceShadowSettings {
 
     /// How far the outline is pulled inward, as a fraction of the frame's height.
     static var inset: CGFloat {
-        get { (UserDefaults.standard.object(forKey: insetKey) as? Double).map { CGFloat($0) } ?? 0.03 }
+        get { (UserDefaults.standard.object(forKey: insetKey) as? Double).map { CGFloat($0) } ?? 0 }
         set { UserDefaults.standard.set(Double(newValue), forKey: insetKey) }
     }
 
@@ -175,16 +174,21 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }()
     private var lastFace = CMTime.invalid
 
+    /// 🪞 Mirror's own numbers (2026-10-15), on Victor's word (2026-12-10: *"use the
+    /// one we've originally developed"*): `.balanced` at 24 fps from the 720p frame,
+    /// σ 5 glow at 0.4, no erosion, no blur. A first cut ran `.fast` at 8 fps from
+    /// 360p, eroded 3 % and blurred — the outline did not look like his; and Mirror
+    /// had already **rejected `.fast`**: it keyed the microphone in as "person".
     struct Tune {
-        var fps: Double = 8
-        var quality: VNGeneratePersonSegmentationRequest.QualityLevel = .fast
+        var fps: Double = 24
+        var quality: VNGeneratePersonSegmentationRequest.QualityLevel = .balanced
         var alpha: CGFloat = 0.2
         var glowAlpha: Float = 0.4
-        var glowSigma: CGFloat = 4
+        var glowSigma: CGFloat = 5
         /// Render size of the mask (points of the frame, capped): set on main.
         var size: CGSize = .zero
         var mirror = false
-        var inset: CGFloat = 0.03
+        var inset: CGFloat = 0
     }
     private var tune = Tune()
     private let lock = NSLock()
@@ -288,9 +292,8 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         lock.lock()
         tune.mirror = FaceShadowSettings.mirror
         tune.inset = inset
-        // A blurred shadow needs no Retina pixels: render at most 480 wide.
-        let k = min(1, 480 / max(size.width, 1))
-        tune.size = CGSize(width: (size.width * k).rounded(), height: (size.height * k).rounded())
+        // One pixel per point, as Mirror rendered its face: the glow's σ is in these pixels.
+        tune.size = CGSize(width: size.width.rounded(), height: size.height.rounded())
         let alpha = tune.alpha, glowAlpha = tune.glowAlpha
         lock.unlock()
 
@@ -369,7 +372,7 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         output.alwaysDiscardsLateVideoFrames = true
         // Scaled by the output, not the device: the meeting keeps the camera's own format.
         output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                                kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360]
+                                kCVPixelBufferWidthKey as String: 1280, kCVPixelBufferHeightKey as String: 720]
         output.setSampleBufferDelegate(self, queue: cameraQueue)
         session.beginConfiguration()
         if session.canAddInput(input) { session.addInput(input) }
@@ -413,9 +416,9 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
         DispatchQueue.main.async { [weak self] in
             guard let self, self.session != nil, self.shownMode == .silhouette else { return }
-            // A short cross-fade: 8 fps reads as motion instead of a slideshow.
+            // Straight swaps, as Mirror did: at 24 fps a cross-fade only smears.
             CATransaction.begin()
-            CATransaction.setAnimationDuration(0.12)
+            CATransaction.setDisableActions(true)
             self.maskLayer.contents = shape
             self.glowLayer.contents = glow
             CATransaction.commit()
@@ -432,13 +435,15 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         if tune.mirror {
             m = m.transformed(by: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: size.width, ty: 0))
         }
-        // Inward: Zoom segments with its own model; a thinner shadow never shows a gap.
+        // Inward (off by default, Mirror had none): Zoom segments with its own model,
+        // so a thinner shadow never shows a gap. Softened only when eroded.
         let radius = size.height * tune.inset
         if radius >= 0.5 {
             m = m.clampedToExtent()
                 .applyingFilter("CIMorphologyMinimum", parameters: [kCIInputRadiusKey: radius])
+                .applyingGaussianBlur(sigma: 1.5)
         }
-        m = m.clampedToExtent().applyingGaussianBlur(sigma: 1.5).cropped(to: bounds)
+        m = m.cropped(to: bounds)
         let shape = m.applyingFilter("CIMaskToAlpha")
 
         var glow: CGImage?
