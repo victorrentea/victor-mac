@@ -280,9 +280,19 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
                 icon: Self.zoomLayoutIcon, action: #selector(layoutZoomAction))
         }
 
-        // 🪞 Victor Mirror's screen, the one shared in place of the Retina.
+        // Right under 🎥 Layout: what acts on its own when a Zoom share starts (Victor,
+        // 2026-12-10: "pune fix sub Layout Zoom").
+        add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
+            icon: Self.zoomLayoutIcon, action: #selector(toggleAutoLayoutZoomAction),
+            tip: "When a Zoom screen share starts, run 🎥 Layout Zoom by itself: meeting left, Participants over Chat right, on the monitor above the Retina.")
+        add(MenuBarManager.ticked(Self.faceShadowTitle, FaceShadowSettings.mode != .off),
+            icon: MenuBarManager.emojiIcon("👤"), action: #selector(toggleFaceShadowAction),
+            tip: "While Zoom shares the Retina, a faint 20% silhouette of you on the Retina, exactly where the room sees you cut out over your screen. Only you see it.")
+
+        // 🪞 Victor Mirror's screen, the one shared in place of the Retina — its own group.
         if let mirror {
-            add(MenuBarManager.ticked(Self.virtualDesktopTitle, mirror.up),
+            menu.addItem(.separator())
+            add(mirror.up ? Self.virtualDesktopStopTitle : Self.virtualDesktopStartTitle,
                 icon: MenuBarManager.emojiIcon("🪞"), action: #selector(toggleVirtualDesktopAction),
                 tip: "An invisible screen with the Retina and you cut out bottom-right. Share that screen in Teams/Zoom. On the Retina you see only your faint 20% shadow; rest the pointer on it 3 s for a ← that moves you left.")
             add(MenuBarManager.ticked(Self.virtualDesktopAutoTitle, mirror.autoStart),
@@ -297,27 +307,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             tip: "Ticked: ⌥+scroll is our Share Zoom, drawn in a window, so the share carries it. Unticked: the native macOS magnifier, which only you see.")
         add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
-        add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
-            icon: Self.zoomLayoutIcon, action: #selector(toggleAutoLayoutZoomAction),
-            tip: "When a Zoom screen share starts, run 🎥 Layout Zoom by itself: meeting left, Participants over Chat right, on the monitor above the Retina.")
         add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
             icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
             tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
-        // 👤 Off / Silhouette / Box: one submenu, the choice in the parent's title.
-        let shadowMode = FaceShadowSettings.mode
-        let shadow = NSMenuItem(title: "\(Self.faceShadowTitle): \(shadowMode.title)", action: nil, keyEquivalent: "")
-        shadow.image = MenuBarManager.emojiIcon("👤")
-        shadow.toolTip = "While Zoom shares the Retina, a faint shadow of you on the Retina where the room sees you cut out. Silhouette reads the camera (about 8 fps); Box is a plain rectangle, no camera."
-        let sub = NSMenu()
-        for mode in FaceShadowMode.allCases {
-            let item = NSMenuItem(title: mode.title, action: #selector(faceShadowModeAction(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = mode.rawValue
-            item.state = mode == shadowMode ? .on : .off
-            sub.addItem(item)
-        }
-        shadow.submenu = sub
-        menu.addItem(shadow)
         add(MenuBarManager.ticked(Self.zoomAudioMaxTitle, ZoomAudioMaxSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🎙️"), action: #selector(toggleZoomAudioMaxAction),
             tip: "When Zoom starts: the default microphone's input volume and the default output's volume to 100% — the two sliders in Zoom › Settings › Audio. Zoom's own share-sound device is left alone.")
@@ -382,9 +374,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     @objc private func togglePptPresenterAction() { PowerPointPresenterSettings.isEnabled.toggle() }
     /// Notifies nobody: `ZoomSharePrep` reads the setting on each scan.
     @objc private func toggleZoomSharePrepAction() { ZoomSharePrepSettings.isEnabled.toggle() }
-    @objc private func faceShadowModeAction(_ sender: NSMenuItem) {
-        guard let mode = (sender.representedObject as? String).flatMap(FaceShadowMode.init) else { return }
-        FaceShadowSettings.mode = mode
+    /// 👤 On = the silhouette, off = nothing (Box stays reachable through `/test/face-shadow?mode=box`).
+    @objc private func toggleFaceShadowAction() {
+        FaceShadowSettings.mode = FaceShadowSettings.mode == .off ? .silhouette : .off
         onFaceShadowMode?()
     }
     /// Notifies nobody: `ZoomAudioMax` reads the setting on each Zoom launch.
@@ -402,11 +394,12 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         onToggleRetinaShareRes?()
     }
 
-    static let virtualDesktopTitle = "Virtual Desktop"
-    static let virtualDesktopAutoTitle = "Auto-start on Zoom/Teams"
+    static let virtualDesktopStartTitle = "Start Virtual Desktop"
+    static let virtualDesktopStopTitle = "Stop Virtual Desktop"
+    static let virtualDesktopAutoTitle = "Virtual Desktop: auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
-    static let faceShadowTitle = "Face Shadow"
+    static let faceShadowTitle = "Show Silhouette when screen sharing in Zoom"
     static let zoomAudioMaxTitle = "Zoom mic + speaker at max on launch"
     static let retinaCapTitle = "Retina 60 Hz in Zoom/Teams"
     static let retinaShareResTitle = "Retina 1728×1117 while sharing"
