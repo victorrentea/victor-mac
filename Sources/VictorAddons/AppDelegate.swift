@@ -207,7 +207,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🔊 Ticks "Include sound" in Teams' Share flyout.
     private let teamsShareSound = TeamsShareSound()
     private var pptPresenterPlacement: PowerPointPresenterPlacement?
-    private var breakReminderTimer: Timer?
     /// Set by auto-restart paths (heartbeat-detected crash, post-wake) so
     /// that the next `whisperManager.onStateChanged(true)` shows the
     /// "started" banner. Consumed (cleared) when the banner fires.
@@ -1898,6 +1897,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         brainBattery.lendBreakSubmenu = { [weak self] row in self?.menuBarManager.lendBreakSubmenu(to: row) }
         brainBattery.setVisible(BrainBatterySettings.isEnabled)
         menuBarManager.onToggleBrainBattery = { [weak brainBattery] on in brainBattery?.setVisible(on) }
+        brainBattery.onDepleted = { [weak self] in self?.showBreakRequestHint() }
         self.brainBattery = brainBattery
         untilBreak.render = { [weak self, weak brainBattery] face in
             guard let self else { return }
@@ -2141,7 +2141,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 BrainBatterySettings.lunchEndedAt =
                     BrainEnergy.isLunch(breakStartedAt: self.breakTimer.breakStartedAt, endedAt: endedAt) ? endedAt : nil
                 self.brainBattery?.refresh()
-                self.scheduleBreakReminder()
                 self.promptGroupPhotoAtBreakEndIfDue()
             }
         }
@@ -2996,18 +2995,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     // MARK: - Break reminder
 
-    /// Subtle bottom-left nudge 1h 15m after the most recent resume, prompting
-    /// the trainer to ask if anyone wants a break. Latest-wins: a fresh resume
-    /// cancels the previous pending reminder.
-    private func scheduleBreakReminder() {
-        breakReminderTimer?.invalidate()
-        breakReminderTimer = Timer.scheduledTimer(withTimeInterval: 75 * 60, repeats: false) { [weak self] _ in
-            self?.statusBanner?.showOnPresence(
-                text: "Hit ☕ to request a break",
-                sound: nil,
-                visibleDuration: 7.0
-            )
-        }
+    /// Subtle bottom-left nudge telling the room how to ask for a break, shown
+    /// the moment the 🧠 battery on the bar runs empty (`BrainBatteryIndicator.onDepleted`)
+    /// — so it follows its 60/75 min span, refills and Hide, instead of a timer of its own.
+    private func showBreakRequestHint() {
+        statusBanner?.showOnPresence(
+            text: "Click ☕ in interact.victorrentea.ro…",
+            sound: nil,
+            visibleDuration: 7.0
+        )
     }
 
     // MARK: - Signal-based toggle (SIGUSR1 from wispr-flow menu)

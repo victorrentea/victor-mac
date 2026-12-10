@@ -80,6 +80,13 @@ enum BrainEnergy {
         return reference > hiddenAt
     }
 
+    /// The moment the room runs out: the battery was draining and now it is empty.
+    /// Only that edge counts — not a launch that finds it already empty, nor idle → empty.
+    static func ranOut(from old: State, to new: State) -> Bool {
+        if case .draining = old, case .depleted = new { return true }
+        return false
+    }
+
     static func state(reference: Date?, now: Date, span: TimeInterval = defaultSpan) -> State {
         guard let reference, span > 0 else { return .idle }
         let elapsed = max(0, now.timeIntervalSince(reference))
@@ -445,6 +452,9 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     private var blinkTimer: Timer?
     private var blinkOn = true
     private(set) var state: BrainEnergy.State = .idle
+    /// Set by `AppDelegate`: the battery on the bar just ran empty (`BrainEnergy.ranOut`)
+    /// — the "Click ☕ in interact…" pill. Not during a break or the ☕ countdown to one.
+    var onDepleted: (() -> Void)?
     /// 📱 `BrainEnergy.tabletField` as of the last `refresh()`; read off the main
     /// thread by the tablet server's `/ping`, hence the lock.
     private let pingLock = NSLock()
@@ -730,6 +740,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         let now = Date()
         let reference = BrainEnergy.reference(breakEndedAt: breakEndedAt(),
                                               refilledAt: BrainBatterySettings.refilledAt, now: now)
+        let previous = state
         state = BrainEnergy.state(reference: reference, now: now,
                                   span: BrainEnergy.span(reference: reference,
                                                          lunchEndedAt: BrainBatterySettings.lunchEndedAt))
@@ -753,6 +764,7 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         statusItem?.isVisible = countdown != nil || breakActive || batteryShown
         setPingField(BrainEnergy.tabletField(state, shown: batteryShown))
         draw()
+        if batteryShown, countdown == nil, BrainEnergy.ranOut(from: previous, to: state) { onDepleted?() }
     }
 
     private func draw() {

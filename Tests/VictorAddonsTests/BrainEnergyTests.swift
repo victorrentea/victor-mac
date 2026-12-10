@@ -37,6 +37,15 @@ final class BrainEnergyTests: XCTestCase {
         XCTAssertEqual(BrainEnergy.span(reference: t0, lunchEndedAt: nil), 75 * 60)
     }
 
+    func testRanOutOnlyOnTheDrainingToEmptyEdge() {
+        let draining = BrainEnergy.State.draining(level: 0.01, remaining: 30)
+        let empty = BrainEnergy.State.depleted(overdue: 5)
+        XCTAssertTrue(BrainEnergy.ranOut(from: draining, to: empty))
+        XCTAssertFalse(BrainEnergy.ranOut(from: .idle, to: empty))      // launch finds it empty
+        XCTAssertFalse(BrainEnergy.ranOut(from: empty, to: .depleted(overdue: 15)))
+        XCTAssertFalse(BrainEnergy.ranOut(from: draining, to: .draining(level: 0.005, remaining: 20)))
+    }
+
     func testNoReferenceIsIdle() {
         XCTAssertEqual(BrainEnergy.state(reference: nil, now: t0), .idle)
     }

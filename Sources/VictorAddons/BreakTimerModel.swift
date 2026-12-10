@@ -47,7 +47,7 @@ enum BreakTimerModel {
 
     /// Whether closing a timer with this title means "a break just ended", i.e.
     /// whether it should (re)start the menu's "⏱️ Resumed Xm ago" clock and the
-    /// break reminder. An "UNTIL BREAK" countdown reaching zero is the moment the
+    /// 🧠 battery (and its "Click ☕" pill). An "UNTIL BREAK" countdown reaching zero is the moment the
     /// break is *due*, not the moment one finished, so the resumed clock must keep
     /// measuring from the last real break instead of being reset by it.
     static func endsABreak(title: String) -> Bool { title != untilBreakTitle }
