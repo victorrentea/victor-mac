@@ -96,32 +96,12 @@ final class SummaryReminder {
     /// waits on this window — it is his session now, so there is no sentinel and
     /// no auto-close.
     private func launchInteractiveClaude() {
-        let cwd = "\(NSHomeDirectory())/workspace"
-        // Single-quoted inside the shell command, which is itself inside an
-        // AppleScript string — so the prompt must contain no quote of either
-        // kind. It doesn't, and a slash-command is all claude needs to load the
-        // skill's own instructions.
         // --settings: the summarizer reads an untrusted transcript, so its Bash
         // runs sandboxed (see sandbox.settings.json in the skill).
         let sandbox = "\(NSHomeDirectory())/workspace/victor-skills-private/skills/training-summarizer/sandbox.settings.json"
-        let command = "cd '\(cwd)' && env -u ANTHROPIC_API_KEY claude --settings '\(sandbox)' '\(Self.prompt)'"
-        let osa = """
-        tell application "Terminal"
-            activate
-            do script "\(command)"
-        end tell
-        """
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        p.arguments = ["-e", osa]
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do {
-            try p.run()
-            overlayInfo("summary-reminder: launched interactive claude in \(cwd)")
-        } catch {
-            overlayError("summary-reminder: failed to open Terminal — \(error.localizedDescription)")
-        }
+        InteractiveClaude.launch(cwd: "\(NSHomeDirectory())/workspace",
+                                 arguments: ["--settings", sandbox, Self.prompt],
+                                 logTag: "summary-reminder")
     }
 
     /// The slash-command that loads the training-summarizer skill. The skill

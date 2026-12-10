@@ -218,6 +218,7 @@ case testTerminalFont
         case testPetclinicBranch(String)
         /// 📅 Google Calendar reminder pill: state, `/poll`, `/simulate`, `/clear`.
         case testCalendar(String)
+        case testCallEnd(String)
         /// JSON snapshot of the 🔒 screen-lock mirror the tablet uses to go into
         /// standby: whether the Mac reports itself locked right now (test hook).
         case testMemoryPressure
@@ -457,6 +458,8 @@ case testTerminalFont
     var onTestPetclinicBranch: ((String) -> String)?
     /// 📅 calendar reminder hooks; the argument is the sub-path (see `.testCalendar`).
     var onTestCalendar: ((String) -> String)?
+    /// 📞 call-end recap offer hooks; the argument is the sub-path.
+    var onTestCallEnd: ((String) -> String)?
     /// Read-only JSON snapshot of the 🟥 memory-pressure watch.
     var onTestMemoryPressure: (() -> String)?
     /// Force the red plate on (`1`), off (`0`) or back to measured (`auto`).
@@ -935,6 +938,10 @@ case testTerminalFont
                 contentType = "application/json"
                 body = self.onTestCalendar?(sub) ?? "{\"error\":\"calendar reminder unavailable\"}"
                 if self.onTestCalendar == nil { statusCode = 503 }
+            case .testCallEnd(let sub):
+                contentType = "application/json"
+                body = self.onTestCallEnd?(sub) ?? "{\"error\":\"call-end offer unavailable\"}"
+                if self.onTestCallEnd == nil { statusCode = 503 }
             case .testMemoryPressure:
                 contentType = "application/json"
                 body = self.onTestMemoryPressure?() ?? "{\"error\":\"memory pressure monitor unavailable\"}"
@@ -1480,6 +1487,9 @@ case testTerminalFont
             }
             if pathOnly == "/test/petclinic-branch" || pathOnly.hasPrefix("/test/petclinic-branch/") {
                 return .testPetclinicBranch(String(pathOnly.dropFirst("/test/petclinic-branch".count)))
+            }
+            if pathOnly == "/test/call-end" || pathOnly.hasPrefix("/test/call-end/") {
+                return .testCallEnd(String(pathOnly.dropFirst("/test/call-end".count)))
             }
             if pathOnly == "/test/calendar" || pathOnly.hasPrefix("/test/calendar/") {
                 return .testCalendar(String(pathOnly.dropFirst("/test/calendar".count)))

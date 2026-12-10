@@ -314,5 +314,6 @@ final class BannerButtonOrderTests: XCTestCase {
         XCTAssertFalse(BottomLeftBanner.autoOnTop(click: .send), "Discard auto, Send click → Send on top")
         XCTAssertTrue(BottomLeftBanner.autoOnTop(click: .cancel), "Send auto, Cancel click → Send on top")
         XCTAssertTrue(BottomLeftBanner.autoOnTop(click: .stopUntilAC))
+        XCTAssertFalse(BottomLeftBanner.autoOnTop(click: .start), "Dismiss auto, Start click → Start on top")
     }
 }

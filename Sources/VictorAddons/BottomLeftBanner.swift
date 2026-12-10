@@ -536,7 +536,9 @@ final class BottomLeftBanner {
     /// coloreze progress bar cel care se auto-apasă"*): on an offered prompt
     /// the countdown fills `Discard` underneath, on an auto-sent one it fills
     /// `Send` on top. The progress follows the action, not the position.
-    static func autoOnTop(click: BannerAction?) -> Bool { click != .send }
+    /// `Start` likewise (2026-12-10, the 📞 call-end offer: *"start … să fie
+    /// butonul. Și dismiss sub el"*): the action that launches something sits on top.
+    static func autoOnTop(click: BannerAction?) -> Bool { click != .send && click != .start }
 
     /// The auto button: take the countdown's outcome now.
     private func fireAutoAction() {

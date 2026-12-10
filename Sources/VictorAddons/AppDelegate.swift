@@ -124,6 +124,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🌿 "petclinic is on main" while a training session runs.
     private let petclinicBranchWarning = PetclinicBranchWarning()
     private let calendarReminder = CalendarReminder()
+    private let callEndOffer = CallEndOffer()
     private var memoryPressure: MemoryPressureMonitor?
     /// 🔒 Mac screen locked → the tablet goes into standby (dim, no thumbnails).
     private var screenLock: ScreenLockMonitor?
@@ -1158,6 +1159,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             }
             return r.stateJSON()
         }
+        // 📞 Test hooks for the call-end recap offer (docs/call-end-offer.md).
+        tabletServer?.onTestCallEnd = { [weak self] sub in
+            guard let o = self?.callEndOffer else { return "{\"error\":\"unavailable\"}" }
+            switch sub {
+            case "/zoom": o.offer(app: "us.zoom.xos")
+            case "/teams": o.offer(app: "com.microsoft.teams")
+            case "/dismiss": o.takeDown(reason: "/test/call-end/dismiss")
+            default: break
+            }
+            return o.stateJSON()
+        }
         // 🌿 Test hooks for the "petclinic is on main" pill (docs/petclinic-branch.md).
         tabletServer?.onTestPetclinicBranch = { [weak self] sub in
             guard let w = self?.petclinicBranchWarning else { return "{\"error\":\"unavailable\"}" }
@@ -2060,8 +2072,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let detector = MeetingDetector()
         // A live Zoom/Teams/Webex/Meet call (an app driving the 🎙️TO Zoom
         // virtual device) → presenting.
-        detector.onMeetingChanged = { [weak self] active in
+        detector.onMeetingChanged = { [weak self] active, app in
             self?.presentationDetector?.setMeetingActive(active)
+            // 📞 A Zoom/Teams call just ended → offer the /call-summary recap.
+            self?.callEndOffer.meetingChanged(active: active, app: app)
         }
         meetingDetector = detector
         detector.checkInitialState()

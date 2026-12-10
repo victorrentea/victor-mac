@@ -18,7 +18,9 @@ import Foundation
 /// (`com.electron.wispr-flow`) never match these prefixes, so transcription
 /// itself never trips it.
 final class MeetingDetector {
-    var onMeetingChanged: ((Bool) -> Void)?
+    /// The edge, plus the Zoom/Teams app seen holding the mic during this
+    /// meeting (`CallEndOfferPolicy.callApp`), nil for a browser-only one.
+    var onMeetingChanged: ((Bool, String?) -> Void)?
 
     /// Bundle-ID prefixes that mean "in a meeting" when capturing the mic.
     private static let meetingBundlePrefixes = [
@@ -43,6 +45,9 @@ final class MeetingDetector {
     private let queue = DispatchQueue(
         label: "ro.victorrentea.macos-addons.meeting-detector", qos: .utility)
     private var isMeetingActive = false
+    /// The desktop call app seen capturing during the current meeting: the
+    /// first captor may be Chrome while Zoom is still joining.
+    private var callAppThisMeeting: String?
 
     /// Begin polling. (Named for backwards compatibility with the call site.)
     func checkInitialState() {
@@ -77,38 +82,46 @@ final class MeetingDetector {
     }
 
     private func tick() {
-        let captor = Self.meetingCaptor()
+        let captors = Self.meetingCaptors()
+        let captor = captors.first
         let active = captor != nil
         Self.writeInCallMarker(active)
+        if active, callAppThisMeeting == nil {
+            callAppThisMeeting = captors.lazy.compactMap(CallEndOfferPolicy.callApp).first
+        }
         guard active != isMeetingActive else { return }
         isMeetingActive = active
-        overlayInfo("MeetingDetector: meeting \(active ? "started (\(captor ?? "?"))" : "ended")")
-        DispatchQueue.main.async { [weak self] in self?.onMeetingChanged?(active) }
+        let app = callAppThisMeeting
+        if !active { callAppThisMeeting = nil }
+        overlayInfo("MeetingDetector: meeting \(active ? "started (\(captor ?? "?"))" : "ended (\(app ?? "no call app"))")")
+        DispatchQueue.main.async { [weak self] in self?.onMeetingChanged?(active, app) }
     }
 
     /// Returns the bundle ID of a meeting app / browser currently capturing the
     /// microphone, or nil if none — i.e. "not in a meeting".
-    static func meetingCaptor() -> String? {
+    static func meetingCaptor() -> String? { meetingCaptors().first }
+
+    /// Every meeting app / browser capturing the microphone right now.
+    static func meetingCaptors() -> [String] {
         var listAddr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
         let sys = AudioObjectID(kAudioObjectSystemObject)
-        guard AudioObjectGetPropertyDataSize(sys, &listAddr, 0, nil, &size) == noErr else { return nil }
+        guard AudioObjectGetPropertyDataSize(sys, &listAddr, 0, nil, &size) == noErr else { return [] }
         let count = Int(size) / MemoryLayout<AudioObjectID>.size
-        guard count > 0 else { return nil }
+        guard count > 0 else { return [] }
         var procs = [AudioObjectID](repeating: 0, count: count)
-        guard AudioObjectGetPropertyData(sys, &listAddr, 0, nil, &size, &procs) == noErr else { return nil }
+        guard AudioObjectGetPropertyData(sys, &listAddr, 0, nil, &size, &procs) == noErr else { return [] }
 
         let prefixes = meetingBundlePrefixes + browserBundlePrefixes
-        for p in procs {
+        return procs.compactMap { p in
             guard let bundle = bundleID(of: p),
                   prefixes.contains(where: { bundle.hasPrefix($0) }),
-                  isCapturingInput(p) else { continue }
+                  isCapturingInput(p) else { return nil }
             return bundle
         }
-        return nil
     }
 
     private static func bundleID(of process: AudioObjectID) -> String? {
