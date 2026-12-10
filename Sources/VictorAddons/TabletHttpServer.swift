@@ -146,6 +146,7 @@ case testTerminalFont
         /// 🎞️ `RetinaRefreshCap`: pretend a meeting (`meeting=`), move the tick (`on=`).
         case testRetinaCap([String: String])
         case testFaceShadow([String: String])
+        case testZoomAudioMax([String: String])
         /// 🔻 `RetinaShareResolution`: pretend a share (`sharing=`), move the tick (`on=`).
         case testRetinaShareRes([String: String])
         case testShareMenu([String: String])
@@ -407,6 +408,7 @@ case testTerminalFont
     /// 🎞️ `RetinaRefreshCap` — the query, as given.
     var onTestRetinaCap: (([String: String]) -> String)?
     var onTestFaceShadow: (([String: String]) -> String)?
+    var onTestZoomAudioMax: (([String: String]) -> String)?
     /// `/test/share-menu` — 📡 the screen-share menu bar item (`ScreenShareMenu`).
     var onTestShareMenu: (([String: String]) -> String)?
     /// `/test/participant-clock` — 🕰️ (`ParticipantClock`).
@@ -833,6 +835,10 @@ case testTerminalFont
                 contentType = "application/json"
                 body = self.onTestRetinaCap?(query) ?? "{\"error\":\"unavailable\"}"
                 if self.onTestRetinaCap == nil { statusCode = 503 }
+            case .testZoomAudioMax(let query):
+                contentType = "application/json"
+                body = self.onTestZoomAudioMax?(query) ?? "{\"error\":\"unavailable\"}"
+                if self.onTestZoomAudioMax == nil { statusCode = 503 }
             case .testFaceShadow(let query):
                 contentType = "application/json"
                 body = self.onTestFaceShadow?(query) ?? "{\"error\":\"unavailable\"}"
@@ -1302,6 +1308,9 @@ case testTerminalFont
             return .testPresentation
         case "/test/zoom-share":
             return .testZoomShare
+        case "/test/zoom-audio-max":
+            return .testZoomAudioMax(Dictionary(queryItems.compactMap { i in i.value.map { (i.name, $0) } },
+                                                uniquingKeysWith: { _, last in last }))
         case "/test/face-shadow":
             return .testFaceShadow(Dictionary(queryItems.compactMap { i in i.value.map { (i.name, $0) } },
                                               uniquingKeysWith: { _, last in last }))

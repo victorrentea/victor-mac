@@ -176,6 +176,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private let shareWatch = MeetingShareWatch()
     /// 👤 Victor's shadow on the Retina where Zoom composites him over the share.
     private let faceShadow = FaceShadow()
+    /// 🔊🎙️ Zoom started → default mic and output at 100 %.
+    private let zoomAudioMax = ZoomAudioMax()
     /// 📡 The screen-share menu bar item — every share/projector row, out of 💬.
     private let screenShareMenu = ScreenShareMenu()
     /// 🕰️ The participants' time under the menu bar clock (today's ☕️ country).
@@ -1553,6 +1555,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestZoomShare = { [weak self] in
             self?.zoomSharePrep?.testSnapshotJSON() ?? "{\"error\":\"unavailable\"}"
         }
+        // /test/zoom-audio-max?run=1&on=1|0 — 🔊🎙️ raise both defaults now / move the tick
+        tabletServer?.onTestZoomAudioMax = { [weak self] query in
+            guard let self else { return "{\"error\":\"unavailable\"}" }
+            if let on = query["on"] { ZoomAudioMaxSettings.isEnabled = on == "1" }
+            return query["run"] == "1" ? self.zoomAudioMax.run(reason: "test hook") : self.zoomAudioMax.lastReport
+        }
         // /test/face-shadow?mode=&force=1|0|auto&screen=ext&mirror=&inset=&fps=&quality=&w=&right=&bottom=&calibrate=clear
         tabletServer?.onTestFaceShadow = { [weak self] query in
             self?.faceShadow.handleTest(query) ?? "{\"error\":\"unavailable\"}"
@@ -2126,6 +2134,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         shareWatch.start()
         screenShareMenu.onFaceShadowMode = { [weak self] in self?.faceShadow.apply() }
         faceShadow.start()
+        zoomAudioMax.start()
         // 📡 On the bar while a screen is plugged in, Zoom/Teams runs or a share is live.
         screenShareMenu.start()
 

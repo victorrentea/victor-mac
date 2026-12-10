@@ -139,3 +139,11 @@ final class CutoutGeometryTests: XCTestCase {
         XCTAssertFalse(goal.isPlaced(real.offsetBy(dx: 0, dy: -2)), "2 pt above the bottom edge")
     }
 }
+
+final class ZoomAudioMaxTests: XCTestCase {
+    func testZoomsOwnShareSoundDeviceIsNeverRaised() {
+        XCTAssertTrue(ZoomAudioMax.isOwnedByZoom("ZoomAudioDevice"))
+        XCTAssertFalse(ZoomAudioMax.isOwnedByZoom("MacBook Pro Speakers"))
+        XCTAssertFalse(ZoomAudioMax.isOwnedByZoom("Elgato Wave XLR"))
+    }
+}

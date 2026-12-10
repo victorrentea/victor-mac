@@ -318,6 +318,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         }
         shadow.submenu = sub
         menu.addItem(shadow)
+        add(MenuBarManager.ticked(Self.zoomAudioMaxTitle, ZoomAudioMaxSettings.isEnabled),
+            icon: MenuBarManager.emojiIcon("🎙️"), action: #selector(toggleZoomAudioMaxAction),
+            tip: "When Zoom starts: the default microphone's input volume and the default output's volume to 100% — the two sliders in Zoom › Settings › Audio. Zoom's own share-sound device is left alone.")
         add(MenuBarManager.ticked(Self.teamsShareSoundTitle, TeamsShareSoundSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🔊"), action: #selector(toggleTeamsShareSoundAction),
             tip: "When Teams' Share content flyout opens, tick Include sound. Untick it by hand and it stays off until the flyout is reopened.")
@@ -384,6 +387,8 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         FaceShadowSettings.mode = mode
         onFaceShadowMode?()
     }
+    /// Notifies nobody: `ZoomAudioMax` reads the setting on each Zoom launch.
+    @objc private func toggleZoomAudioMaxAction() { ZoomAudioMaxSettings.isEnabled.toggle() }
     @objc private func toggleAutoLayoutZoomAction() { ZoomAutoLayoutSettings.isEnabled.toggle() }
     @objc private func toggleTeamsShareSoundAction() { TeamsShareSoundSettings.isEnabled.toggle() }
     /// Acts on the tick: a capped Retina is given back now.
@@ -402,6 +407,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
     static let faceShadowTitle = "Face Shadow"
+    static let zoomAudioMaxTitle = "Zoom mic + speaker at max on launch"
     static let retinaCapTitle = "Retina 60 Hz in Zoom/Teams"
     static let retinaShareResTitle = "Retina 1728×1117 while sharing"
     static let teamsShareSoundTitle = "Teams Share with Sound"
