@@ -92,10 +92,15 @@ bottom, so I quickly see without opening the Interact what they voted"*.
   overlay WebSocket, throttled to 0.5 s: `yes`, `no`, `yes_no_resets_in_s`, `abcd` {A,B,C,D},
   `abcd_voters`, `abcd_resets_in_s`. Each group forgets itself 5 min after its last answer.
 - **One pill in the bottom-left stack**, like 📸 Group Photo, on `pillScreens`:
-  `✅ 5  ❌ 2   ·   A 3  B 0  C 1  D 2`, a group only once someone answered in it. A new count
-  re-shows it **in place** (keeps its slot) and restarts the **Dismiss** countdown: it sinks
-  **15 s after the last answer** (un-hovered time), or at once on a click. The same tally sent
-  again changes nothing, so a dismissed pill stays down until somebody answers.
+  `Vote   5 × ✅ · 2 × ❌ · 3 × 🇦 · 1 × 🇨 · 2 × 🇩` — **only what somebody picked** (no ❌ until
+  someone says no, no letter nobody ticked), and the letters are the **same 🇦 🇧 🇨 🇩
+  regional-indicator emojis** the participants tap in Interact, not plain A/B/C/D (two of them
+  side by side would fuse into a flag, e.g. 🇨🇩 — a count always sits between them). Someone who
+  ticked several letters counts once under each. A new count re-shows it **in place** (keeps its
+  slot). It **never leaves by itself**: only its **Dismiss** button sends it away (Victor,
+  2026-12-11 afternoon, replacing a 15 s auto-dismiss: *"the dismiss stays persistent … I need to
+  cancel that myself"*). The same tally sent again changes nothing, so a dismissed pill stays
+  down until somebody answers.
 - **Why not bubbles any more:** the first version (same morning) drew a row of click-through
   pills centred 84 pt above the bottom of every screen. Victor: *"better be an overlay in the
   left, like the others … with the dismiss button … we don't need more such displays"*.

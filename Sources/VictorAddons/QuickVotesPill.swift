@@ -16,8 +16,13 @@ struct QuickVotes: Equatable {
     var abcdVoters = 0
     var abcdResetsIn: TimeInterval = 0
 
+    /// The keys of the daemon's `abcd` dict.
     static let letters = ["A", "B", "C", "D"]
-
+    /// What the pill shows for them: the same regional-indicator letters the participants tap
+    /// in Interact (🇦 🇧 🇨 🇩, a letter in a rounded box — Victor, 2026-12-11: *"the exact same
+    /// emojis … not A the letter, but that cornered box"*). Two of them side by side would fuse
+    /// into a flag (🇨🇩), which `text` never does: a count always sits between them.
+    static let glyphs = ["🇦", "🇧", "🇨", "🇩"]
     init(yes: Int = 0, no: Int = 0, yesNoResetsIn: TimeInterval = 0,
          abcd: [Int] = [0, 0, 0, 0], abcdVoters: Int = 0, abcdResetsIn: TimeInterval = 0) {
         self.yes = yes; self.no = no; self.yesNoResetsIn = yesNoResetsIn
@@ -38,13 +43,16 @@ struct QuickVotes: Equatable {
     var showsYesNo: Bool { yes + no > 0 }
     var showsAbcd: Bool { abcdVoters > 0 }
 
-    /// The pill's line: the yes/no pair, then all four letters (a 0 is an answer too);
-    /// empty when nobody answered either.
+    /// The pill's line: "Vote   3 × ✅ · 1 × ❌ · 2 × 🇦 · 1 × 🇨" — only what someone picked
+    /// (Victor, 2026-12-11: *"you only display the X in case someone votes for X … same for the
+    /// options"*); empty when nobody answered anything. A person who ticked several letters
+    /// counts once under each of them (the daemon keeps one set of letters per person).
     var text: String {
-        var groups: [String] = []
-        if showsYesNo { groups.append("✅ \(yes)  ❌ \(no)") }
-        if showsAbcd { groups.append(zip(Self.letters, abcd).map { "\($0) \($1)" }.joined(separator: "  ")) }
-        return groups.joined(separator: "   ·   ")
+        var parts: [String] = []
+        if yes > 0 { parts.append("\(yes) × ✅") }
+        if no > 0 { parts.append("\(no) × ❌") }
+        for (glyph, n) in zip(Self.glyphs, abcd) where n > 0 { parts.append("\(n) × \(glyph)") }
+        return parts.isEmpty ? "" : "Vote   " + parts.joined(separator: " · ")
     }
 }
 
@@ -54,13 +62,11 @@ struct QuickVotes: Equatable {
 /// we don't need more such displays"*). It replaced a row of click-through bubbles at the
 /// bottom centre of every screen the same day.
 ///
-/// A count that moves re-shows it in place (same slot) and restarts the **Dismiss** countdown:
-/// gone 15 s after the last answer, or at once on a click. Repeats of the same tally (the daemon
+/// A count that moves re-shows it in place (same slot). It never leaves by itself — only its
+/// **Dismiss** button sends it away (Victor, 2026-12-11: *"the dismiss stays persistent … it never
+/// gets off screen, I need to cancel that myself"*). Repeats of the same tally (the daemon
 /// re-sends) change nothing, so a dismissed pill stays down until someone answers again.
 final class QuickVotesPill {
-    /// Seconds without a new answer before the pill leaves by itself (un-hovered time).
-    static let idleFor: TimeInterval = 15
-
     private let screensProvider: () -> [NSScreen]
     private var banner: BottomLeftBanner?
     private var lastText = ""
@@ -75,7 +81,7 @@ final class QuickVotesPill {
         lastText = text
         guard !text.isEmpty else { dismiss(); return }
         let b = banner ?? makeBanner()
-        b.show(text: text, hoverCountdown: Self.idleFor, autoAction: .dismiss)
+        b.show(text: text, autoAction: .dismiss)
     }
 
     func dismiss() {
@@ -89,7 +95,7 @@ final class QuickVotesPill {
         banner = b
         // Only a click acts: the corner is on the way to the Dock.
         b.clickOnly = true
-        b.onHover = { [weak self] in self?.dismiss() }
+        // No countdown fills the Dismiss button, so this fires only on its click.
         b.onHoverCountdownExpired = { [weak self] in self?.dismiss() }
         b.onEvicted = { [weak self, weak b] in if self?.banner === b { self?.banner = nil } }
         return b
