@@ -6,9 +6,15 @@ enum CallCaptionsText {
     /// characters, cut at a word boundary so no half word leads.
     static func append(_ existing: String, _ new: String, keep: Int) -> String {
         let piece = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !piece.isEmpty else { return existing }
+        guard hasWords(piece) else { return existing }
         let joined = existing.isEmpty ? piece : existing + " " + piece
         return tail(joined, keep: keep)
+    }
+
+    /// A lone "." is what the transcriber finalizes on a silent or noisy call
+    /// (seen live 2026-12-11): it would pop the pill up with nothing to read.
+    static func hasWords(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
     }
 
     static func tail(_ text: String, keep: Int) -> String {

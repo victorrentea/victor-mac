@@ -6,6 +6,8 @@ final class CallCaptionsTextTests: XCTestCase {
         XCTAssertEqual(CallCaptionsText.append("", " hello ", keep: 100), "hello")
         XCTAssertEqual(CallCaptionsText.append("hello", "world", keep: 100), "hello world")
         XCTAssertEqual(CallCaptionsText.append("hello", "  ", keep: 100), "hello")
+        XCTAssertEqual(CallCaptionsText.append("hello", ".", keep: 100), "hello")
+        XCTAssertEqual(CallCaptionsText.append("", " . ", keep: 100), "")
     }
 
     func testTailCutsAtAWordBoundary() {

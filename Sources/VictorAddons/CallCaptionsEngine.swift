@@ -126,7 +126,7 @@ final class CallCaptionsEngine {
             finals = CallCaptionsText.append(finals, text, keep: Self.keepChars)
             volatile = ""
         } else {
-            volatile = text
+            volatile = CallCaptionsText.hasWords(text) ? text : ""
         }
         let snapshot = finals
         lock.unlock()
