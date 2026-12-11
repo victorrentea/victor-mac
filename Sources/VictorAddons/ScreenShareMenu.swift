@@ -275,6 +275,11 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         } else if asus == .at(.left) {
             add("ASUS ▶\u{FE0E} right", icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(placeAsusRightAction))
         }
+        // 🖥️ Also about where screens go, so next to Arrange (Victor, 2026-12-11).
+        add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
+            icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
+        menu.addItem(.separator())
+
         // 🎥 Named after the meeting app that runs; absent when none does.
         let ids = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let zoom = ids.contains("us.zoom.xos")
@@ -298,6 +303,13 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         add(MenuBarManager.ticked(Self.faceShadowTitle, FaceShadowSettings.mode != .off),
             icon: MenuBarManager.emojiIcon("👤"), action: #selector(toggleFaceShadowAction),
             tip: "While Zoom shares the Retina, a faint 20% silhouette of you on the Retina, exactly where the room sees you cut out over your screen. Only you see it.")
+        // ⛶ and 🎙️ act on Zoom too, so they join its group (Victor, 2026-12-11).
+        add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
+            icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
+            tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
+        add(MenuBarManager.ticked(Self.zoomAudioMaxTitle, ZoomAudioMaxSettings.isEnabled),
+            icon: MenuBarManager.emojiIcon("🎙️"), action: #selector(toggleZoomAudioMaxAction),
+            tip: "When Zoom starts: the default microphone's input volume and the default output's volume to 100% — the two sliders in Zoom › Settings › Audio. Zoom's own share-sound device is left alone.")
 
         // 🪞 Victor Mirror's screen, the one shared in place of the Retina — its own group.
         if let mirror {
@@ -310,19 +322,11 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
                 tip: "Switch 🪞 Virtual Desktop on by itself when Zoom or Teams starts. It still goes off when the last of them quits.")
         }
 
-        // What acts on its own when a slide show or a share starts.
+        // What acts on its own when a share starts.
         menu.addItem(.separator())
-        add(MenuBarManager.ticked("Share Zoom on ⌥+scroll", ZoomEngine.current == .share),
+        add(MenuBarManager.ticked(Self.shareZoomTitle, ZoomEngine.current == .share),
             icon: MenuBarManager.emojiIcon("🔎"), action: #selector(toggleZoomEngineAction),
             tip: "Ticked: ⌥+scroll is our Share Zoom, drawn in a window, so the share carries it. Unticked: the native macOS magnifier, which only you see.")
-        add(MenuBarManager.ticked(Self.pptPresenterTitle, PowerPointPresenterSettings.isEnabled),
-            icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
-        add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
-            icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
-            tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
-        add(MenuBarManager.ticked(Self.zoomAudioMaxTitle, ZoomAudioMaxSettings.isEnabled),
-            icon: MenuBarManager.emojiIcon("🎙️"), action: #selector(toggleZoomAudioMaxAction),
-            tip: "When Zoom starts: the default microphone's input volume and the default output's volume to 100% — the two sliders in Zoom › Settings › Audio. Zoom's own share-sound device is left alone.")
         add(MenuBarManager.ticked(Self.teamsShareSoundTitle, TeamsShareSoundSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🔊"), action: #selector(toggleTeamsShareSoundAction),
             tip: "When Teams' Share content flyout opens, tick Include sound. Untick it by hand and it stays off until the flyout is reopened.")
@@ -414,10 +418,11 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let virtualDesktopAutoTitle = "Virtual Desktop: auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
-    static let callCaptionsTitle = "Captions of the participants"
-    static let participantClockTitle = "Participants' clock while sharing"
-    static let faceShadowTitle = "Show Silhouette when screen sharing in Zoom"
-    static let zoomAudioMaxTitle = "Zoom mic + speaker at max on launch"
+    static let callCaptionsTitle = "Subtitle participants"
+    static let participantClockTitle = "Session clock"
+    static let faceShadowTitle = "Silhouette when Zoom sharing"
+    static let zoomAudioMaxTitle = "Max mic + speaker on Zoom start"
+    static let shareZoomTitle = "Synthetic Zoom on ⌥+scroll"
     static let retinaCapTitle = "Retina 60 Hz in Zoom/Teams"
     static let retinaShareResTitle = "Retina 1728×1117 while sharing"
     static let teamsShareSoundTitle = "Teams Share with Sound"
