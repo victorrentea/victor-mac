@@ -3029,9 +3029,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// Subtle bottom-left nudge telling the room how to ask for a break, shown
     /// the moment the 🧠 battery on the bar runs empty (`BrainBatteryIndicator.onDepleted`)
     /// — so it follows its 60/75 min span, refills and Hide, instead of a timer of its own.
+    /// Only while an Interact session is live: with none, the room has nowhere to ask.
     private func showBreakRequestHint() {
+        guard isSessionActive else {
+            overlayInfo("☕ break hint skipped: no Interact session running")
+            return
+        }
         statusBanner?.showOnPresence(
-            text: "Click ☕ in interact.victorrentea.ro…",
+            text: "☕ You can request a break in Interact",
             sound: nil,
             visibleDuration: 7.0
         )
