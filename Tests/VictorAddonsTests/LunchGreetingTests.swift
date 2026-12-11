@@ -21,7 +21,7 @@ final class LunchGreetingTests: XCTestCase {
 
     /// Every country Victor actually trains in has its own line, not the fallback.
     func testEveryTrainingCountryHasAPhrase() {
-        for c in BreakCountry.trainingCountries where !["GB", "US", "IE", "IN", "CA"].contains(c.iso) {
+        for c in BreakCountry.trainingCountries where !["GB", "US", "IE", "IN", "CA", "EU"].contains(c.iso) {
             XCTAssertNotEqual(LunchGreeting.phrase(forISO: c.iso), LunchGreeting.fallback, c.name)
         }
     }

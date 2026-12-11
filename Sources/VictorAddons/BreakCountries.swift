@@ -45,6 +45,10 @@ extension BreakCountry {
         BreakCountry(name: "Czechia", iso: "CZ", tz: "Europe/Prague"),
         BreakCountry(name: "Denmark", iso: "DK", tz: "Europe/Copenhagen"),
         BreakCountry(name: "Egypt", iso: "EG", tz: "Africa/Cairo"),
+        // 🇪🇺 Not a country: Central European Time for a room spread over several CET
+        // countries (Victor, 2026-12-11). `CET` is an IANA zone with the EU's summer
+        // time, and no country below uses it, so every lookup by zone stays unambiguous.
+        BreakCountry(name: "European Union (CET)", iso: "EU", tz: "CET"),
         BreakCountry(name: "Finland", iso: "FI", tz: "Europe/Helsinki"),
         BreakCountry(name: "France", iso: "FR", tz: "Europe/Paris"),
         BreakCountry(name: "Germany", iso: "DE", tz: "Europe/Berlin"),
@@ -105,6 +109,7 @@ extension BreakCountry {
     static let trainingCountries: [BreakCountry] = {
         let tzs = [
             "Europe/Bucharest",              // Romania — home, pinned first
+            "CET",                           // 🇪🇺 Central European Time, a mixed room
             "Europe/Vienna", "Europe/Brussels", "America/Toronto", "Europe/Prague",
             "Europe/Copenhagen", "Europe/Paris", "Europe/Berlin", "Europe/Athens",
             "Europe/Budapest", "Asia/Kolkata", "Europe/Dublin", "Asia/Jerusalem",

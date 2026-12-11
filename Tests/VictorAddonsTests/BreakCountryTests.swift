@@ -29,3 +29,23 @@ final class BreakCountryTests: XCTestCase {
         XCTAssertEqual(fallback, .romania)
     }
 }
+
+final class EuropeanUnionCountryTests: XCTestCase {
+    /// 🇪🇺 Central European Time: its own zone, so no CET country's lookup is shadowed.
+    func testEuropeanUnionIsCETAndShadowsNoCountry() {
+        let eu = BreakCountry.all.first { $0.iso == "EU" }
+        XCTAssertEqual(eu?.flag, "🇪🇺")
+        XCTAssertEqual(eu?.timeZone.identifier, "CET")
+        XCTAssertEqual(BreakCountry.country(forTimeZoneIdentifier: "Europe/Brussels")?.name, "Belgium")
+        XCTAssertEqual(BreakCountry.trainingCountries.prefix(2).map(\.iso), ["RO", "EU"])
+        XCTAssertEqual(CountrySearch.search("CET").first?.iso, "EU")
+    }
+
+    /// The participants' clock is a whole bubble under the bar, `gap` from the bar and the edge.
+    func testParticipantClockBubbleSitsUnderTheBar() {
+        let o = ParticipantClock.bubbleOrigin(size: NSSize(width: 80, height: 22),
+                                              screenFrame: NSRect(x: 0, y: 0, width: 1920, height: 1080),
+                                              barBottom: 1055)
+        XCTAssertEqual(o, NSPoint(x: 1920 - ParticipantClock.gap - 80, y: 1055 - ParticipantClock.gap - 22))
+    }
+}

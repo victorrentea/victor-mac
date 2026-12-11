@@ -38,6 +38,9 @@ The ☕️ countdown overlay, the coffee hold-charge gesture, and the Group Phot
 
 ## 🕰️ Participants' clock under the menu bar clock (`ParticipantClock` + `ParticipantClockPolicy`, 2026-11-19)
 
+- **2026-12-11: a whole bubble, on every screen, out of the pointer's way.** Victor: *"display this as a full bubble … bring this a bit to the bottom so that we can fit the entire rounded box, leaving a bit of a gap … display it also on Retina as well. But when I hover my mouse over it, it disappears"*. The tab reaching up into the bar (below) is gone: a pill (radius = half its 22 pt height, 10 pt padding) sits `gap` = 3 pt under the bar and 3 pt from the right edge (`ParticipantClock.bubbleOrigin`), filled all over with the sampled bar colour — and **on the Retina too** now. A 10 Hz check of the pointer fades it out within 8 pt of it and back when the pointer leaves (`dodgePointer`). Where the text below still says "tab", "flush" or "never the Retina", this line wins.
+- **🇪🇺 European Union (CET)** is in the country list and second in the menu bar shortlist (2026-12-11, Victor: a flag for Central European Time, for a room spread over several CET countries). Its zone is IANA `CET`, used by no country in the list, so a lookup by zone never answers 🇪🇺 instead of Belgium or Germany; search finds it by `EU`, `Europe`, `CET`. Its lunch greeting is the English fallback.
+
 Victor: *"once you know the participants' time zone, a tiny watch just below the official Mac clock, in the same look and feel"*.
 
 - **Source of the zone:** today's ☕️ country (`BreakCountry.savedToday` — a manual pick from the 🌍 submenu, or the auto-pick at the day's first break). Nothing stored today → no clock. A zone whose wall clock reads like the Mac's (Greece from Romania) → no clock, it would only repeat the menu bar.

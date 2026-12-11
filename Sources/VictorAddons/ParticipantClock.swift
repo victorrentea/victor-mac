@@ -66,6 +66,7 @@ final class ParticipantClock {
     }
     private var tabs: [Tab] = []
     private var timer: Timer?
+    private var hoverTimer: Timer?
     private var lastText: String?
     private var lastScreens: [NSRect] = []
     /// The menu bar's look last sampled per screen frame (the frame is the key
@@ -78,6 +79,10 @@ final class ParticipantClock {
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        // Hover = out of the way: polled at 10 Hz, only a mouse-position read per tick.
+        let h = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.dodgePointer() }
+        RunLoop.main.add(h, forMode: .common)
+        hoverTimer = h
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             self?.lastScreens = []
@@ -124,10 +129,10 @@ final class ParticipantClock {
         } else if now.timeIntervalSince(lastSample) > 10 {
             sampleBarColors()
         }
-        // Never on the built-in Retina (Victor: "nu mai pune pe retina deloc"): its bar
-        // fades into what is below it and no flat tab under it looked right. The Retina
-        // alone → no clock at all.
-        let screens = NSScreen.physical.filter { !Self.isBuiltin($0) }
+        // On every physical screen, the Retina again since 2026-12-11 (Victor: "display it
+        // also on Retina as well"): a whole bubble under the bar no longer has to look
+        // like part of a bar that fades into what is below it, which is what kept it off.
+        let screens = NSScreen.physical
         guard !screens.isEmpty else { hide(); return }
         let frames = screens.map(\.frame)
         guard text != lastText || frames != lastScreens || tabs.isEmpty else { return }
@@ -147,16 +152,39 @@ final class ParticipantClock {
 
     /// The menu bar's own font — what the clock in the corner is set in.
     static var font: NSFont { NSFont.menuBarFont(ofSize: 0) }
-    /// Where the menu bar clock's last digit ends, measured on 2026-11-19 (12–13 pt
-    /// from the screen's right edge on the Dells and the Retina).
-    static let padRight: CGFloat = 8.5
-    static let padLeft: CGFloat = 8
+    static let padRight: CGFloat = 10
+    static let padLeft: CGFloat = 10
     static let height: CGFloat = 22
-    /// How far the tab reaches up into a bar this tall: the clock's digits end ~5 pt
-    /// below the bar's middle; this puts ours one line of 13 pt text under them
-    /// (~6.5 pt between the two rows of digits).
-    static func overlap(barHeight: CGFloat) -> CGFloat { max(0, (barHeight / 2 - 5).rounded()) }
-    static let cornerRadius: CGFloat = 7
+    static let cornerRadius: CGFloat = height / 2
+    /// The bubble's gap under the menu bar and from the screen's right edge.
+    static let gap: CGFloat = 3
+
+    /// A whole rounded bubble just under the menu bar, right-aligned under its clock
+    /// (2026-12-11, Victor: *"display this as a full bubble … bring this a bit to the
+    /// bottom so that we can fit the entire rounded box, leaving a bit of a gap"*). Until
+    /// then it was a tab reaching up into the bar, and its top half was hidden under it.
+    /// Pure, for the tests.
+    static func bubbleOrigin(size: NSSize, screenFrame: NSRect, barBottom: CGFloat) -> NSPoint {
+        NSPoint(x: screenFrame.maxX - gap - size.width, y: barBottom - gap - size.height)
+    }
+
+    /// Hidden while the pointer is over it (plus a margin), so it never sits on what
+    /// Victor is about to click (2026-12-11). Click-through already, but it covered
+    /// what was under it.
+    private func dodgePointer() {
+        guard !tabs.isEmpty else { return }
+        let p = NSEvent.mouseLocation
+        for t in tabs {
+            let over = t.panel.frame.insetBy(dx: -8, dy: -8).contains(p)
+            let target: CGFloat = over ? 0 : 1
+            if t.panel.alphaValue != target {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = over ? 0.12 : 0.3
+                    t.panel.animator().alphaValue = target
+                }
+            }
+        }
+    }
     /// Until the first sample lands (or with no Screen Recording grant).
     static let fallbackFill = NSColor(white: 0.12, alpha: 0.92)
 
@@ -165,11 +193,8 @@ final class ParticipantClock {
         label.font = Self.font
         label.sizeToFit()
         let size = NSSize(width: ceil(label.frame.width) + Self.padLeft + Self.padRight, height: Self.height)
-        // Its top reaches up into the bar, just under the clock's digits (centred in the bar,
-        // ~5 pt below the middle), so the two read as two lines of one clock.
-        let barHeight = screen.frame.maxY - screen.visibleFrame.maxY
-        let overlap = Self.overlap(barHeight: barHeight)
-        let origin = NSPoint(x: screen.frame.maxX - size.width, y: screen.visibleFrame.maxY + overlap - size.height)
+        let barBottom = screen.visibleFrame.maxY
+        let origin = Self.bubbleOrigin(size: size, screenFrame: screen.frame, barBottom: barBottom)
 
         let panel = NSPanel(contentRect: NSRect(origin: origin, size: size),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -182,13 +207,11 @@ final class ParticipantClock {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        // Clear where it lies on the bar (the real bar, gradient and all, shows through);
-        // filled with the bar's bottom colour only below it, bottom-left corner rounded.
+        // Filled all over with the bar's sampled colour, every corner rounded.
         let root = NSView(frame: NSRect(origin: .zero, size: size))
-        let fill = NSView(frame: NSRect(x: 0, y: 0, width: size.width, height: size.height - overlap))
+        let fill = NSView(frame: NSRect(origin: .zero, size: size))
         fill.wantsLayer = true
         fill.layer?.cornerRadius = Self.cornerRadius
-        fill.layer?.maskedCorners = [.layerMinXMinYCorner]   // bottom-left only; the rest touches bar and edge
         fill.layer?.masksToBounds = true
         root.addSubview(fill)
         label.frame.origin = NSPoint(x: Self.padLeft, y: (Self.height - label.frame.height) / 2)

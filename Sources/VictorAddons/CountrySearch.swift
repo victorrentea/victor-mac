@@ -21,6 +21,7 @@ enum CountrySearch {
         "AR": ["Argentina"],
         "AT": ["Österreich", "Austria"],
         "AU": ["Aussie", "Australia"],
+        "EU": ["EU", "Europe", "Europa", "Uniunea Europeană", "CET", "Central European Time"],
         "BE": ["Belgia", "België", "Belgique"],
         "BR": ["Brasil", "Brazilia", "Rio"],
         "CA": ["Canada"],
