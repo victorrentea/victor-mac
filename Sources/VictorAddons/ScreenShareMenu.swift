@@ -43,6 +43,24 @@ enum ScreenShareMenuPolicy {
         }
     }
 
+    /// Where am I, said in Victor's words (2026-12-11: *"you should say home because
+    /// these Dell monitors are home … Projecting if I have a Beamer, plus Asus … plus
+    /// sharing"*): the 📡 header and tooltip read e.g. `Home + Sharing` or
+    /// `Projecting + Asus`. `names` = the external screens' names, mirrored ones
+    /// included; a nameless screen is a stranger, so it counts as a beamer.
+    /// Nil when nothing applies (only Zoom open, or only 🪞): the reason says it then.
+    static func setup(externalNames names: [String?], sharing: Bool) -> String? {
+        let upper = names.map { $0?.uppercased() ?? "" }
+        let isAsus = { (n: String) in n.contains("ASUS") }
+        let isHome = { (n: String) in n.contains("DELL") }
+        var parts: [String] = []
+        if upper.contains(where: isHome) { parts.append("Home") }
+        if upper.contains(where: { !isHome($0) && !isAsus($0) }) { parts.append("Projecting") }
+        if upper.contains(where: isAsus) { parts.append("Asus") }
+        if sharing { parts.append("Sharing") }
+        return parts.isEmpty ? nil : parts.joined(separator: " + ")
+    }
+
     static let meetingBundleIDs: Set<String> = Set(["us.zoom.xos"] + TeamsMeetingLayout.bundleIDs)
 }
 
@@ -139,6 +157,19 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
 
     @objc private func changed() { DispatchQueue.main.async { [weak self] in self?.refresh() } }
 
+    /// The names of the screens `externalScreenCount` counts, for `ScreenShareMenuPolicy.setup`.
+    static func externalScreenNames() -> [String?] {
+        KnownDisplays.onlineDisplayIDs()
+            .filter { CGDisplayIsBuiltin($0) == 0 && !VirtualDesktop.isVirtual($0) }
+            .map { KnownDisplays.name(for: $0) }
+    }
+
+    /// The header and tooltip: the setup when one applies, else why 📡 is up.
+    func title(_ reason: ScreenShareMenuPolicy.Reason) -> String {
+        ScreenShareMenuPolicy.setup(externalNames: Self.externalScreenNames(), sharing: isSharing?() ?? false)
+            ?? ScreenShareMenuPolicy.tooltip(reason, externalScreens: Self.externalScreenCount())
+    }
+
     /// Mirrored displays included (`ScreenShareMenuPolicy.externalCount`).
     static func externalScreenCount() -> Int {
         ScreenShareMenuPolicy.externalCount(KnownDisplays.onlineDisplayIDs().map {
@@ -183,7 +214,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             shownLive = sharing
             statusItem?.button?.image = Self.icon(live: sharing)
         }
-        statusItem?.button?.toolTip = ScreenShareMenuPolicy.tooltip(r, externalScreens: external)
+        statusItem?.button?.toolTip = title(r)
     }
 
     var isShown: Bool { statusItem?.isVisible ?? false }
@@ -258,7 +289,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         menu.removeAllItems()
 
         if let reason {
-            let header = NSMenuItem(title: ScreenShareMenuPolicy.tooltip(reason, externalScreens: Self.externalScreenCount()),
+            let header = NSMenuItem(title: title(reason),
                                     action: nil, keyEquivalent: "")
             header.image = MenuBarManager.emojiIcon(reason == .sharing ? "🔴" : "📡")
             header.isEnabled = false
