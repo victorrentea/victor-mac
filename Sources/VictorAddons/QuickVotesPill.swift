@@ -43,7 +43,7 @@ struct QuickVotes: Equatable {
     var showsYesNo: Bool { yes + no > 0 }
     var showsAbcd: Bool { abcdVoters > 0 }
 
-    /// The pill's line: "Vote   3 × ✅ · 1 × ❌ · 2 × 🇦 · 1 × 🇨" — only what someone picked
+    /// The pill's line: "🗳️ Vote   3 × ✅ · 1 × ❌ · 2 × 🇦 · 1 × 🇨" — only what someone picked
     /// (Victor, 2026-12-11: *"you only display the X in case someone votes for X … same for the
     /// options"*); empty when nobody answered anything. A person who ticked several letters
     /// counts once under each of them (the daemon keeps one set of letters per person).
@@ -52,7 +52,7 @@ struct QuickVotes: Equatable {
         if yes > 0 { parts.append("\(yes) × ✅") }
         if no > 0 { parts.append("\(no) × ❌") }
         for (glyph, n) in zip(Self.glyphs, abcd) where n > 0 { parts.append("\(n) × \(glyph)") }
-        return parts.isEmpty ? "" : "Vote   " + parts.joined(separator: " · ")
+        return parts.isEmpty ? "" : "🗳️ Vote   " + parts.joined(separator: " · ")
     }
 }
 
