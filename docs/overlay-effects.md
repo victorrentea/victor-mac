@@ -80,6 +80,28 @@ between this app and **Victor Effects**.
 - **`AddonsOverlayPanel` + `MinuteToken`** — the one piece of drawing that did
   *not* leave. See the coffee section below.
 
+## ✅❌ / A B C D: the room's quick answers at the bottom (`QuickVotesBar`, 2026-12-11)
+
+Victor: *"when X or the green check emojis come in from the participants, show a counter …
+the people, not how many occurrences … and the same for ABCD … live on my screen on the
+bottom, so I quickly see without opening the Interact what they voted"*.
+
+- **The daemon counts, this app draws.** training-assistant keeps one answer per participant
+  (`daemon/emoji/yes_no_poll.py`: ✅ and 👍 = yes, ❌ = no, the last one wins) next to its A/B/C/D
+  vote (`abcd_poll.py`: letters ticked, several per person), and pushes `quick_votes` over the
+  overlay WebSocket, throttled to 0.5 s: `yes`, `no`, `yes_no_resets_in_s`, `abcd` {A,B,C,D},
+  `abcd_voters`, `abcd_resets_in_s`. Each group forgets itself 5 min after its last answer; the
+  bar drops it at that moment without another message.
+- **Where:** a row of dark pills, bold 26 pt, centred **84 pt above the bottom of every
+  physical screen** (Retina included): just above the 🔔 bell tab (76 pt), so the two never
+  cover each other. `✅ n` `❌ n`, a wider gap, then `A n` `B n` `C n` `D n`; a group shows only
+  once someone answered in it, a 0 is dimmed, a count that changed flashes blue once.
+- **Click-through, and it fades out while the pointer is within 12 pt of it** (polled at
+  10 Hz), like the participants' clock.
+- **Test it** without a room by sending the message yourself to `ws://127.0.0.1:8765`
+  (any client is accepted): `{"type":"quick_votes","yes":5,"no":2,"yes_no_resets_in_s":20,
+  "abcd":{"A":3,"B":0,"C":1,"D":2},"abcd_voters":5,"abcd_resets_in_s":20}`.
+
 ## The contract with Victor Effects
 
 This app keeps **55123**; the effects app listens on **55124**

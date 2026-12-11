@@ -28,6 +28,8 @@ class LocalWebSocketServer {
     var onSlideSeenCaptured: ((_ deck: String, _ slide: Int, _ updated: Bool) -> Void)?
     /// 📋 A participant sent text from the Participant View (`paste_received`).
     var onPasteReceived: ((_ sender: String, _ text: String) -> Void)?
+    /// ✅❌ / A B C D: the room's quick answers, counted in people (`QuickVotesBar`). Main thread.
+    var onQuickVotes: ((QuickVotes) -> Void)?
     /// 📄 The daemon's answer to `checkGitFile` (`OpenedFileOffer`). Main thread.
     var onGitFileCheckResult: ((_ id: String, _ listed: Bool) -> Void)?
 
@@ -326,6 +328,9 @@ class LocalWebSocketServer {
             DispatchQueue.main.async { [weak self] in
                 self?.onGitFileCheckResult?(id, listed)
             }
+        case "quick_votes":
+            let votes = QuickVotes(json: json)
+            DispatchQueue.main.async { [weak self] in self?.onQuickVotes?(votes) }
         case "ping":
             break  // ignore keep-alive
         default:

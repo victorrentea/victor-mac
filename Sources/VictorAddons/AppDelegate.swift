@@ -182,6 +182,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private let screenShareMenu = ScreenShareMenu()
     /// 🕰️ The participants' time under the menu bar clock (today's ☕️ country).
     private let participantClock = ParticipantClock()
+    private let quickVotesBar = QuickVotesBar()
     /// 🔊 Ticks "Share sound" (+ picks the presenter layout) in Zoom's share picker.
     private var zoomSharePrep: ZoomSharePrep?
     /// 🎞️ The Retina at 60 Hz while Zoom or Teams runs.
@@ -335,6 +336,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             if let glow, !glow.isEmpty { query += "&glow=\(Self.queryEscaped(glow))" }
             EffectsProxy.fire("/effect/emoji?\(query)")
         }
+        wsServer.onQuickVotes = { [weak self] votes in self?.quickVotesBar.update(votes) }
         wsServer.onClientCountChanged = { [weak self] count in
             self?.daemonConnected = (count > 0)
             self?.menuBarManager.updateWsStatus(count > 0)
