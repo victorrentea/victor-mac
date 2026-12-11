@@ -152,11 +152,12 @@ final class ParticipantClock {
 
     /// The menu bar's own font — what the clock in the corner is set in.
     static var font: NSFont { NSFont.menuBarFont(ofSize: 0) }
-    static let padRight: CGFloat = 10
+    /// Puts the last digit under the menu bar clock's (re-measured 2026-12-11 on the Retina).
+    static let padRight: CGFloat = 8.5
     static let padLeft: CGFloat = 10
     static let height: CGFloat = 22
     static let cornerRadius: CGFloat = height / 2
-    /// The bubble's gap under the menu bar and from the screen's right edge.
+    /// The bubble's gap under the menu bar. None on the right: it runs off the screen's edge.
     static let gap: CGFloat = 3
 
     /// A whole rounded bubble just under the menu bar, right-aligned under its clock
@@ -164,8 +165,11 @@ final class ParticipantClock {
     /// bottom so that we can fit the entire rounded box, leaving a bit of a gap"*). Until
     /// then it was a tab reaching up into the bar, and its top half was hidden under it.
     /// Pure, for the tests.
+    /// Flush with the right edge and rounded on the left only, so it reads as running off the
+    /// screen (same day, Victor: *"it should go a bit to the right … I don't want to see the
+    /// right rounded edge … and the digits should be aligned"* with the clock's).
     static func bubbleOrigin(size: NSSize, screenFrame: NSRect, barBottom: CGFloat) -> NSPoint {
-        NSPoint(x: screenFrame.maxX - gap - size.width, y: barBottom - gap - size.height)
+        NSPoint(x: screenFrame.maxX - size.width, y: barBottom - gap - size.height)
     }
 
     /// Hidden while the pointer is over it (plus a margin), so it never sits on what
@@ -207,11 +211,12 @@ final class ParticipantClock {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
 
-        // Filled all over with the bar's sampled colour, every corner rounded.
+        // Filled all over with the bar's sampled colour, the left corners rounded.
         let root = NSView(frame: NSRect(origin: .zero, size: size))
         let fill = NSView(frame: NSRect(origin: .zero, size: size))
         fill.wantsLayer = true
         fill.layer?.cornerRadius = Self.cornerRadius
+        fill.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         fill.layer?.masksToBounds = true
         root.addSubview(fill)
         label.frame.origin = NSPoint(x: Self.padLeft, y: (Self.height - label.frame.height) / 2)

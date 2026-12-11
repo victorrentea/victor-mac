@@ -41,11 +41,11 @@ final class EuropeanUnionCountryTests: XCTestCase {
         XCTAssertEqual(CountrySearch.search("CET").first?.iso, "EU")
     }
 
-    /// The participants' clock is a whole bubble under the bar, `gap` from the bar and the edge.
+    /// The participants' clock sits `gap` under the bar, flush with the right edge.
     func testParticipantClockBubbleSitsUnderTheBar() {
         let o = ParticipantClock.bubbleOrigin(size: NSSize(width: 80, height: 22),
                                               screenFrame: NSRect(x: 0, y: 0, width: 1920, height: 1080),
                                               barBottom: 1055)
-        XCTAssertEqual(o, NSPoint(x: 1920 - ParticipantClock.gap - 80, y: 1055 - ParticipantClock.gap - 22))
+        XCTAssertEqual(o, NSPoint(x: 1920 - 80, y: 1055 - ParticipantClock.gap - 22))
     }
 }
