@@ -118,10 +118,23 @@ enum FaceShadowSettings {
     static let mirrorKey = "FaceShadow.mirror"
     static let insetKey = "FaceShadow.inset"
 
-    /// Default **silhouette**: Victor asked for it by name.
+    /// Box through the test hook only, never stored: lasts until the app restarts.
+    private static var boxForTest = false
+
+    /// Default **silhouette**: Victor asked for it by name. Only on/off is stored.
+    /// Box used to be stored too (the old Box/Off submenu); once that submenu went,
+    /// a stored `box` stayed ticked as "Show Silhouette" and drew a rectangle that no
+    /// menu click could turn back into his outline (2026-12-11). A stored `box`
+    /// therefore reads as silhouette.
     static var mode: FaceShadowMode {
-        get { UserDefaults.standard.string(forKey: modeKey).flatMap(FaceShadowMode.init) ?? .silhouette }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: modeKey) }
+        get {
+            if UserDefaults.standard.string(forKey: modeKey) == FaceShadowMode.off.rawValue { return .off }
+            return boxForTest ? .box : .silhouette
+        }
+        set {
+            boxForTest = newValue == .box
+            UserDefaults.standard.set((newValue == .off ? FaceShadowMode.off : .silhouette).rawValue, forKey: modeKey)
+        }
     }
 
     /// Last cut-out `ZoomSharePrep` reached in the picker.

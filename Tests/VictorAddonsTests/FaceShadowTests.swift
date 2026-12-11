@@ -68,6 +68,27 @@ final class FaceShadowTests: XCTestCase {
         XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .box, zoomSharing: true, forced: false))
     }
 
+    /// 2026-12-11: a `box` left stored by the old submenu drew a rectangle under a
+    /// ticked "Show Silhouette" row, and no menu click could bring the outline back.
+    func testStoredBoxReadsAsSilhouetteAndBoxIsNeverStored() {
+        let key = FaceShadowSettings.modeKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key); FaceShadowSettings.mode = .silhouette }
+
+        FaceShadowSettings.mode = .silhouette
+        UserDefaults.standard.set("box", forKey: key)
+        XCTAssertEqual(FaceShadowSettings.mode, .silhouette)
+
+        FaceShadowSettings.mode = .box
+        XCTAssertEqual(FaceShadowSettings.mode, .box, "the test hook still gets its box")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "silhouette", "but it is never stored")
+
+        FaceShadowSettings.mode = .off
+        XCTAssertEqual(FaceShadowSettings.mode, .off)
+        FaceShadowSettings.mode = .silhouette
+        XCTAssertEqual(FaceShadowSettings.mode, .silhouette)
+    }
+
     func testOutlineErodesInwardAndMirrors() throws {
         // A person filling the left half of the camera picture.
         let size = CGSize(width: 160, height: 90)
