@@ -183,6 +183,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🕰️ The participants' time under the menu bar clock (today's ☕️ country).
     private let participantClock = ParticipantClock()
     private lazy var quickVotesPill = QuickVotesPill(screensProvider: { NSScreen.pillScreens })
+    private let zoomVotes = ZoomVotes()
+    private var interactVotes = QuickVotes()
+
+    /// One person answering in both Zoom and Interact counts twice: the two know nothing of
+    /// each other's names.
+    private func pushVotes() {
+        var v = interactVotes
+        v.yes += zoomVotes.yes
+        v.no += zoomVotes.no
+        quickVotesPill.update(v)
+    }
     /// 🔊 Ticks "Share sound" (+ picks the presenter layout) in Zoom's share picker.
     private var zoomSharePrep: ZoomSharePrep?
     /// 🎞️ The Retina at 60 Hz while Zoom or Teams runs.
@@ -336,7 +347,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             if let glow, !glow.isEmpty { query += "&glow=\(Self.queryEscaped(glow))" }
             EffectsProxy.fire("/effect/emoji?\(query)")
         }
-        wsServer.onQuickVotes = { [weak self] votes in self?.quickVotesPill.update(votes) }
+        // 🗳️ Interact's tallies plus Zoom's own Yes/No (`ZoomVotes`), one pill.
+        wsServer.onQuickVotes = { [weak self] votes in
+            self?.interactVotes = votes
+            self?.pushVotes()
+        }
+        zoomVotes.onChange = { [weak self] _, _ in self?.pushVotes() }
+        zoomVotes.start()
         wsServer.onClientCountChanged = { [weak self] count in
             self?.daemonConnected = (count > 0)
             self?.menuBarManager.updateWsStatus(count > 0)

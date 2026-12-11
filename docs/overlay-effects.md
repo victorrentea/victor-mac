@@ -101,6 +101,18 @@ bottom, so I quickly see without opening the Interact what they voted"*.
   2026-12-11 afternoon, replacing a 15 s auto-dismiss: *"the dismiss stays persistent … I need to
   cancel that myself"*). The same tally sent again changes nothing, so a dismissed pill stays
   down until somebody answers.
+- **Zoom's own Yes/No are added in** (`ZoomVotes` + `ZoomVotesPolicy`, 2026-12-11 evening, Victor:
+  *"if a participant presses YES in Zoom, does it show up on my screen, counted as yes?"*). Zoom
+  sums each reaction for the host as a button at the top of the Participants panel, in people:
+  `1 participant(s) send(s) Heart reaction(s)` (seen live). Once a second, while Zoom runs, the
+  buttons of Zoom's windows are read through Accessibility (lists and tables skipped, 6 levels
+  deep) and the `Yes` / `No` lines are added to Interact's ✅ / ❌. **The Yes/No wording is
+  assumed** from the Heart line, not yet seen; every reaction kind met is logged once as
+  `🗳️ Zoom reaction kind seen: …` in /tmp/victor-mac.log, so a different wording shows there.
+  Zoom's emoji reactions (👍 included) are not counted: they vanish after 10 s. Needs the
+  Participants panel open (🎥 Layout Zoom opens it). Someone answering in both counts twice.
+  Chat letters (A/B/C/D typed in Zoom's chat) are not read yet: no chat message was seen in
+  the tree to learn its shape.
 - **Why not bubbles any more:** the first version (same morning) drew a row of click-through
   pills centred 84 pt above the bottom of every screen. Victor: *"better be an overlay in the
   left, like the others … with the dismiss button … we don't need more such displays"*.
