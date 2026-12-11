@@ -2654,11 +2654,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         match: ["*://docs.google.com/*"],
         contains: "1_SfS83iRqGxnrBixqOg66a-OYqH1dd6leV42B56_Juk")
 
-    /// ⌘⌃J: the Interact tab already open (landing, a session, the host view, the
-    /// wiki graph), not a new one per press — and **reloaded**, since every page
-    /// there is a live view that goes stale while it sits in the background.
-    static let interactTab = ChromeBridge.TabSpec(match: ["*://interact.victorrentea.ro/*"],
-                                                  reload: true)
+    /// ⌘⌃J: any Interact tab (landing, a session, the host view), not a new one per press.
+    static let interactTab = ChromeBridge.TabSpec(match: ["*://interact.victorrentea.ro/*"])
 
     /// The focus mix, identified by its list id — `RD<seed>` *is* the playlist's
     /// identity, and it survives whichever track the tab has wandered to since.
