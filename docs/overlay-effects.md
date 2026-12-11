@@ -101,18 +101,27 @@ bottom, so I quickly see without opening the Interact what they voted"*.
   2026-12-11 afternoon, replacing a 15 s auto-dismiss: *"the dismiss stays persistent … I need to
   cancel that myself"*). The same tally sent again changes nothing, so a dismissed pill stays
   down until somebody answers.
-- **Zoom's own Yes/No are added in** (`ZoomVotes` + `ZoomVotesPolicy`, 2026-12-11 evening, Victor:
-  *"if a participant presses YES in Zoom, does it show up on my screen, counted as yes?"*). Zoom
-  sums each reaction for the host as a button at the top of the Participants panel, in people:
-  `1 participant(s) send(s) Heart reaction(s)` (seen live). Once a second, while Zoom runs, the
-  buttons of Zoom's windows are read through Accessibility (lists and tables skipped, 6 levels
-  deep) and the `Yes` / `No` lines are added to Interact's ✅ / ❌. **The Yes/No wording is
-  assumed** from the Heart line, not yet seen; every reaction kind met is logged once as
-  `🗳️ Zoom reaction kind seen: …` in /tmp/victor-mac.log, so a different wording shows there.
-  Zoom's emoji reactions (👍 included) are not counted: they vanish after 10 s. Needs the
-  Participants panel open (🎥 Layout Zoom opens it). Someone answering in both counts twice.
-  Chat letters (A/B/C/D typed in Zoom's chat) are not read yet: no chat message was seen in
-  the tree to learn its shape.
+- **Zoom's own Yes/No, 👍 and chat letters are added in** (`ZoomVotes`, 2026-12-11 evening).
+  - **Reactions:** Zoom sums each reaction for the host as a button at the top of the
+    Participants panel, in people: `1 participant(s) send(s) Yes reaction(s)` (checked live with
+    React › Yes, then No, then cleared: the pill went ✅1 → ❌1 → gone). Yes → ✅, No → ❌, and
+    **👍 → ✅** (Victor: *"👍 să fie interpretat ca ✅"*). 👍 fades from Zoom after ~10 s, so its
+    count is the **peak** seen, held 5 min after the last 👍 (`ZoomVotesPolicy.thumbsHeld`).
+    Someone with both a Yes and a 👍 counts twice. Every kind met is logged once as
+    `🗳️ Zoom reaction kind seen: …`.
+  - **Chat:** each row of Zoom's "Chat list" table describes itself as
+    `<Sender>, <text>, <time>` (seen live: `You, a b, 6:47 PM`; a row without a sender takes the
+    previous row's). A message counts when it is nothing but letters A–D separated by spaces,
+    commas, `;` or `/`: `a`, `B`, `a,b`, `a B`, `a b c` (Victor's examples), `C.` too; `a bit
+    late` does not. **Each person's last answer wins**; answers belong to one question while each
+    is within 5 min of the next and the newest is within 5 min of now (minute resolution, from
+    the message's own time), so a restart does not resurrect an old question. **Your own lines
+    (`You`) are not counted**; `defaults write ro.victorrentea.macos-addons ZoomVotes.countOwnChat
+    -bool true` counts them, for a test with nobody else in the meeting. Letters add to Interact's
+    🇦 🇧 🇨 🇩, chat voters to its voters.
+  - Read once a second through Accessibility while Zoom runs (no input); needs the Participants
+    and Chat panels open (🎥 Layout Zoom opens both). Someone answering in both Zoom and
+    Interact counts twice.
 - **Why not bubbles any more:** the first version (same morning) drew a row of click-through
   pills centred 84 pt above the bottom of every screen. Victor: *"better be an overlay in the
   left, like the others … with the dismiss button … we don't need more such displays"*.
