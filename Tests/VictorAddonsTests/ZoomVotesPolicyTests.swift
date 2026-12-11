@@ -37,12 +37,16 @@ final class ZoomVotesPolicyTests: XCTestCase {
 final class ZoomChatVotesPolicyTests: XCTestCase {
     func testReadsTheRowsDescription() {
         // Seen live on 2026-12-11.
-        XCTAssertEqual(ZoomChatVotesPolicy.row("You, a b, 6:47 PM", previousSender: nil),
+        XCTAssertEqual(ZoomChatVotesPolicy.row("You, a b, 6:47 PM", previous: nil),
                        .init(sender: "You", text: "a b", minute: 18 * 60 + 47))
-        XCTAssertEqual(ZoomChatVotesPolicy.row("Ana Pop, a,b, 9:05 AM", previousSender: nil)?.text, "a,b")
-        XCTAssertEqual(ZoomChatVotesPolicy.row("C, 18:48", previousSender: "Ana Pop"),
+        XCTAssertEqual(ZoomChatVotesPolicy.row("Ana Pop, a,b, 9:05 AM", previous: nil)?.text, "a,b")
+        let ana = ZoomChatVotesPolicy.Row(sender: "Ana Pop", text: "a", minute: 18 * 60 + 47)
+        XCTAssertEqual(ZoomChatVotesPolicy.row("C, 18:48", previous: ana),
                        .init(sender: "Ana Pop", text: "C", minute: 18 * 60 + 48))
-        XCTAssertEqual(ZoomChatVotesPolicy.row("12:30 PM", previousSender: "x"), nil)
+        // A grouped follow-up, seen live: no sender, no time.
+        XCTAssertEqual(ZoomChatVotesPolicy.row("b, ", previous: ana), .init(sender: "Ana Pop", text: "b", minute: ana.minute))
+        XCTAssertNil(ZoomChatVotesPolicy.row("b, ", previous: nil))
+        XCTAssertNil(ZoomChatVotesPolicy.row("12:30 PM", previous: ana))
     }
 
     func testOnlyLetterAnswersCount() {
@@ -63,14 +67,23 @@ final class ZoomChatVotesPolicyTests: XCTestCase {
             .init(sender: "Old", text: "d", minute: m - 20),        // an earlier question
             .init(sender: "Ana", text: "a", minute: m),
             .init(sender: "Bob", text: "a b", minute: m + 1),
-            .init(sender: "Ana", text: "c", minute: m + 2),         // changed her mind
+            .init(sender: "Ana", text: "c", minute: m + 2),         // a second letter: A and C
             .init(sender: "Cid", text: "thanks", minute: m + 2),    // not an answer
             .init(sender: "You", text: "b", minute: m + 2),         // the host
         ]
         let t = ZoomChatVotesPolicy.tally(rows, nowMinute: m + 3)
-        XCTAssertEqual(t.abcd, [1, 1, 1, 0])
+        XCTAssertEqual(t.abcd, [2, 1, 1, 0])
         XCTAssertEqual(t.voters, 2)
         XCTAssertEqual(ZoomChatVotesPolicy.tally(rows, nowMinute: m + 9).voters, 0)   // 5 min quiet: forgotten
         XCTAssertEqual(ZoomChatVotesPolicy.tally(rows, nowMinute: m + 3, includeOwn: true).voters, 3)
+    }
+
+    /// Victor's live case: a, b, b, a as four messages → A and B, once each.
+    func testSeparateMessagesAddUp() {
+        let m = 19 * 60
+        let rows = ["a", "b", "b", "a"].map { ZoomChatVotesPolicy.Row(sender: "Ana", text: $0, minute: m) }
+        let t = ZoomChatVotesPolicy.tally(rows, nowMinute: m)
+        XCTAssertEqual(t.abcd, [1, 1, 0, 0])
+        XCTAssertEqual(t.voters, 1)
     }
 }

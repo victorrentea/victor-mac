@@ -113,7 +113,10 @@ bottom, so I quickly see without opening the Interact what they voted"*.
     `<Sender>, <text>, <time>` (seen live: `You, a b, 6:47 PM`; a row without a sender takes the
     previous row's). A message counts when it is nothing but letters A–D separated by spaces,
     commas, `;` or `/`: `a`, `B`, `a,b`, `a B`, `a b c` (Victor's examples), `C.` too; `a bit
-    late` does not. **Each person's last answer wins**; answers belong to one question while each
+    late` does not. **A person's letters add up across their messages** (Victor: *"dacă dau A și
+    apoi B … să apară amândouă"*): a, b, b, a = A and B, once each. Zoom groups consecutive
+    messages, and the follow-ups describe themselves as just `b, ` (no sender, no time), so they
+    take the previous row's; answers belong to one question while each
     is within 5 min of the next and the newest is within 5 min of now (minute resolution, from
     the message's own time), so a restart does not resurrect an old question. **Your own lines
     (`You`) are not counted**; `defaults write ro.victorrentea.macos-addons ZoomVotes.countOwnChat

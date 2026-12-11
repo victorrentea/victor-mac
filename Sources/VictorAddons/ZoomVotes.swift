@@ -64,9 +64,17 @@ enum ZoomVotesPolicy {
 enum ZoomChatVotesPolicy {
     struct Row: Equatable { let sender: String; let text: String; let minute: Int }   // minute of the day
 
-    /// `Sender, text, 6:47 PM` (or `18:47`) → row. A row without a sender (`text, time`) takes
-    /// `previousSender`: Zoom may group a person's consecutive messages.
-    static func row(_ description: String, previousSender: String?) -> Row? {
+    /// `Sender, text, 6:47 PM` (or `18:47`) → row. Zoom groups a person's consecutive messages:
+    /// the follow-ups read just `b, ` (seen live), with no sender and no time, so they take the
+    /// previous row's; a row with a time but no sender takes the previous sender.
+    static func row(_ description: String, previous: Row?) -> Row? {
+        if description.hasSuffix(", "), let previous {
+            let text = String(description.dropLast(2))
+            if !text.isEmpty, text.range(of: #"\d{1,2}:\d{2}\s*([AP]M)?$"#, options: [.regularExpression, .caseInsensitive]) == nil {
+                return Row(sender: previous.sender, text: text, minute: previous.minute)
+            }
+        }
+        let previousSender = previous?.sender
         let pattern = #"^(?:(.+?), )?(.+), (\d{1,2}):(\d{2})\s*([AP]M)?$"#
         guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let m = re.firstMatch(in: description, range: NSRange(description.startIndex..., in: description)),
@@ -94,8 +102,9 @@ enum ZoomChatVotesPolicy {
         return out
     }
 
-    /// Per letter, how many people picked it, and how many people answered. Each sender's last
-    /// answer wins. Answers belong to the current question while each is within 5 min of the
+    /// Per letter, how many people picked it, and how many people answered. A person's letters
+    /// add up across their messages (Victor, 2026-12-11: *"dacă dau A și apoi B … trebuie să fie
+    /// doar A și B înregistrat, să apară amândouă"*): `a` then `b` = A and B, never twice the same. Answers belong to the current question while each is within 5 min of the
     /// next one and the newest is within 5 min of `nowMinute` — the daemon's idle reset.
     static func tally(_ rows: [Row], nowMinute: Int, includeOwn: Bool = false) -> (abcd: [Int], voters: Int) {
         // The host's own lines ("You") are not answers; `ZoomVotes.countOwnChat` lets a test count them.
@@ -104,7 +113,7 @@ enum ZoomChatVotesPolicy {
         var start = answers.count - 1
         while start > 0, (answers[start].0.minute - answers[start - 1].0.minute + 1440) % 1440 <= 5 { start -= 1 }
         var bySender: [String: Set<Int>] = [:]
-        for (r, l) in answers[start...] { bySender[r.sender] = l }
+        for (r, l) in answers[start...] { bySender[r.sender, default: []].formUnion(l) }
         var abcd = [0, 0, 0, 0]
         for l in bySender.values { for i in l { abcd[i] += 1 } }
         return (abcd, bySender.count)
@@ -184,7 +193,7 @@ final class ZoomVotes {
             collectRowDescriptions(table, depth: 0, into: &descriptions)
             var rows: [ZoomChatVotesPolicy.Row] = []
             for d in descriptions {
-                if let r = ZoomChatVotesPolicy.row(d, previousSender: rows.last?.sender) { rows.append(r) }
+                if let r = ZoomChatVotesPolicy.row(d, previous: rows.last) { rows.append(r) }
             }
             return rows
         }
@@ -202,11 +211,12 @@ final class ZoomVotes {
         return nil
     }
 
-    /// The message rows: the first descendants (≤ 3 levels) whose description ends in a time.
+    /// The message rows: the first descendants (≤ 3 levels) whose description ends in a time, or
+    /// in `, ` (a grouped follow-up).
     private static func collectRowDescriptions(_ e: AXUIElement, depth: Int, into out: inout [String]) {
         for c in (attr(e, kAXChildrenAttribute) as? [AXUIElement] ?? []) {
             if let d = attr(c, kAXDescriptionAttribute) as? String,
-               d.range(of: #"\d{1,2}:\d{2}\s*([AP]M)?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+               d.hasSuffix(", ") || d.range(of: #"\d{1,2}:\d{2}\s*([AP]M)?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
                 out.append(d)
             } else if depth < 3 {
                 collectRowDescriptions(c, depth: depth + 1, into: &out)
