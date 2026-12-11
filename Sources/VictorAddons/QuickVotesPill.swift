@@ -38,142 +38,60 @@ struct QuickVotes: Equatable {
     var showsYesNo: Bool { yes + no > 0 }
     var showsAbcd: Bool { abcdVoters > 0 }
 
-    /// The bubbles left to right: the yes/no pair, then all four letters (a 0 is an answer too).
-    var bubbles: [String] {
-        var out: [String] = []
-        if showsYesNo { out += ["✅ \(yes)", "❌ \(no)"] }
-        if showsAbcd { out += zip(Self.letters, abcd).map { "\($0) \($1)" } }
-        return out
+    /// The pill's line: the yes/no pair, then all four letters (a 0 is an answer too);
+    /// empty when nobody answered either.
+    var text: String {
+        var groups: [String] = []
+        if showsYesNo { groups.append("✅ \(yes)  ❌ \(no)") }
+        if showsAbcd { groups.append(zip(Self.letters, abcd).map { "\($0) \($1)" }.joined(separator: "  ")) }
+        return groups.joined(separator: "   ·   ")
     }
 }
 
-/// One click-through panel per physical screen, bottom centre, just above where the
-/// 🔔 bell tab (`BottomTabBanner`, 76 pt) rises, so the two never cover each other. Fades
-/// out while the pointer is near it, like the participants' clock: it must never sit on
-/// what Victor is about to click.
-final class QuickVotesBar {
-    enum Style {
-        static let height: CGFloat = 44
-        static let fontSize: CGFloat = 26
-        static let padX: CGFloat = 16
-        static let spacing: CGFloat = 8
-        /// The gap between the yes/no pair and the letters.
-        static let groupGap: CGFloat = 22
-        /// Above the bell tab's 76 pt.
-        static let bottom: CGFloat = 84
-        static let fill = NSColor(white: 0.08, alpha: 0.82)
+/// The tallies as one bottom-left pill, in the stack with the others (Victor, 2026-12-11:
+/// *"better be an overlay in the left, like the others … you just update the value … with the
+/// dismiss button that stays on the screen so that I can kick it out whenever it's irrelevant …
+/// we don't need more such displays"*). It replaced a row of click-through bubbles at the
+/// bottom centre of every screen the same day.
+///
+/// A count that moves re-shows it in place (same slot) and restarts the **Dismiss** countdown:
+/// gone 15 s after the last answer, or at once on a click. Repeats of the same tally (the daemon
+/// re-sends) change nothing, so a dismissed pill stays down until someone answers again.
+final class QuickVotesPill {
+    /// Seconds without a new answer before the pill leaves by itself (un-hovered time).
+    static let idleFor: TimeInterval = 15
+
+    private let screensProvider: () -> [NSScreen]
+    private var banner: BottomLeftBanner?
+    private var lastText = ""
+
+    init(screensProvider: @escaping () -> [NSScreen]) {
+        self.screensProvider = screensProvider
     }
 
-    private var votes = QuickVotes()
-    private var yesNoUntil = Date.distantPast
-    private var abcdUntil = Date.distantPast
-    private var panels: [NSPanel] = []
-    private var shown: [String] = []
-    private var timer: Timer?
-
-    /// What `/test/quick-votes` reports.
-    var snapshot: [String: Any] {
-        ["bubbles": shown, "panels": panels.map { [Int($0.frame.minX), Int($0.frame.minY), Int($0.frame.width), Int($0.frame.height)] }]
+    func update(_ v: QuickVotes) {
+        let text = v.text
+        guard text != lastText else { return }
+        lastText = text
+        guard !text.isEmpty else { dismiss(); return }
+        let b = banner ?? makeBanner()
+        b.show(text: text, hoverCountdown: Self.idleFor, autoAction: .dismiss)
     }
 
-    func update(_ v: QuickVotes, now: Date = Date()) {
-        votes = v
-        yesNoUntil = v.showsYesNo ? now.addingTimeInterval(v.yesNoResetsIn) : .distantPast
-        abcdUntil = v.showsAbcd ? now.addingTimeInterval(v.abcdResetsIn) : .distantPast
-        if timer == nil {
-            let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
-        }
-        tick()
+    func dismiss() {
+        guard let b = banner else { return }
+        banner = nil
+        b.dismissSinking()
     }
 
-    private func tick() {
-        let now = Date()
-        var live = votes
-        if now >= yesNoUntil { live.yes = 0; live.no = 0 }
-        if now >= abcdUntil { live.abcdVoters = 0 }
-        let bubbles = live.bubbles
-        if bubbles.isEmpty {
-            panels.forEach { $0.orderOut(nil) }
-            panels = []
-            shown = []
-            timer?.invalidate(); timer = nil
-            return
-        }
-        if bubbles != shown || panels.count != NSScreen.physical.count {
-            let changed = Set(bubbles).subtracting(shown)
-            panels.forEach { $0.orderOut(nil) }
-            panels = NSScreen.physical.map { build(bubbles, splitAfter: live.showsYesNo ? 2 : 0, pulse: shown.isEmpty ? [] : changed, on: $0) }
-            shown = bubbles
-        }
-        dodgePointer()
-    }
-
-    private func dodgePointer() {
-        let p = NSEvent.mouseLocation
-        for panel in panels {
-            let target: CGFloat = panel.frame.insetBy(dx: -12, dy: -12).contains(p) ? 0 : 1
-            guard panel.alphaValue != target else { continue }
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = target == 0 ? 0.12 : 0.3
-                panel.animator().alphaValue = target
-            }
-        }
-    }
-
-    private func build(_ bubbles: [String], splitAfter: Int, pulse: Set<String>, on screen: NSScreen) -> NSPanel {
-        let font = NSFont.systemFont(ofSize: Style.fontSize, weight: .bold)
-        let widths = bubbles.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 2 * Style.padX }
-        var total = widths.reduce(0, +) + Style.spacing * CGFloat(max(0, bubbles.count - 1))
-        if splitAfter > 0 && splitAfter < bubbles.count { total += Style.groupGap - Style.spacing }
-        let f = screen.frame
-        let frame = NSRect(x: f.minX + ((f.width - total) / 2).rounded(), y: f.minY + Style.bottom,
-                           width: total, height: Style.height)
-        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-        panel.level = .statusBar
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.ignoresMouseEvents = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        let root = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        var x: CGFloat = 0
-        for (i, text) in bubbles.enumerated() {
-            if i > 0 { x += (i == splitAfter) ? Style.groupGap : Style.spacing }
-            let pill = NSView(frame: NSRect(x: x, y: 0, width: widths[i], height: Style.height))
-            pill.wantsLayer = true
-            pill.layer?.backgroundColor = Style.fill.cgColor
-            pill.layer?.cornerRadius = Style.height / 2
-            let label = NSTextField(labelWithString: text)
-            label.font = font
-            label.textColor = text.hasSuffix(" 0") ? NSColor(white: 1, alpha: 0.45) : .white
-            label.sizeToFit()
-            label.frame.origin = NSPoint(x: ((widths[i] - label.frame.width) / 2).rounded(),
-                                         y: ((Style.height - label.frame.height) / 2).rounded())
-            pill.addSubview(label)
-            root.addSubview(pill)
-            if pulse.contains(text) { Self.pulse(pill) }
-            x += widths[i]
-        }
-        panel.contentView = root
-        panel.alphaValue = 1
-        panel.orderFrontRegardless()
-        return panel
-    }
-
-    /// A count that just moved swells once, so the eye catches which one.
-    private static func pulse(_ view: NSView) {
-        guard let layer = view.layer else { return }
-        layer.backgroundColor = NSColor(calibratedRed: 0.15, green: 0.45, blue: 0.95, alpha: 0.9).cgColor
-        let fade = CABasicAnimation(keyPath: "backgroundColor")
-        fade.fromValue = layer.backgroundColor
-        fade.toValue = Style.fill.cgColor
-        fade.duration = 0.9
-        layer.backgroundColor = Style.fill.cgColor
-        layer.add(fade, forKey: "pulse")
+    private func makeBanner() -> BottomLeftBanner {
+        let b = BottomLeftBanner(screensProvider: screensProvider, hoverable: true)
+        banner = b
+        // Only a click acts: the corner is on the way to the Dock.
+        b.clickOnly = true
+        b.onHover = { [weak self] in self?.dismiss() }
+        b.onHoverCountdownExpired = { [weak self] in self?.dismiss() }
+        b.onEvicted = { [weak self, weak b] in if self?.banner === b { self?.banner = nil } }
+        return b
     }
 }
