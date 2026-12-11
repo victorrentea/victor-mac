@@ -4,7 +4,8 @@ What stays a menu row and why; rows removed in favour of the ⌘⌃ cheat-sheet 
 
 **2026-11-19 — the icon is a V, the microphone got its own item.** The 💬 item's picture is
 the V-in-a-circle logo (`icon_v.png`, cut from Flaticon's "Letter V" Victor copied) in the
-bar's ink, still with the 🟢/🟥 training-assistant badge and the 🟥 memory plate. What it used to
+bar's ink, with the 🟥 memory plate and, until 2026-12-11, a 🟢/🟡/🟥 training-assistant badge (now
+gone: the V carries no mark at all, see ⏰ Background jobs below). What it used to
 draw — the microphone and whether Whisper hears it — is **🎙️ `MicStatusItem`**, always on the
 bar just left of the V: the roster mic's line drawing (the built-in is SF `laptopcomputer` since 2026-11-25, not the apple — **monochrome**, 16 pt medium, up to 22 pt wide: a one-colour palette also paints the symbol's fill layer and it read as a white slab) (Whisper's source while it runs, else the
 pick, else the system default input mapped onto `MicRoster`), with the state as a corner mark —
@@ -24,8 +25,8 @@ and re-attached on every open. **The two 🔬 Fact-check rows are gone since 202
 - **The training-assistant row has three states** (`refreshWsItem`): session started →
   `🟢 Display Interact Link ⧈`; daemon up but **no session started** → `🟡 No session started ↗`,
   which opens the host landing page `http://127.0.0.1:1234/host` to start one (2026-11-20; was a
-  dead `🟢 WS connected` row); daemon down → `🟥 Start training assistant` (runs `start.sh`). **The V's corner badge wears the
-  same three colours** 🟢/🟡/🟥 (2026-11-27; before, it was 🟢 for both of the first two).
+  dead `🟢 WS connected` row); daemon down → `🟥 Start training assistant` (runs `start.sh`). The V's corner badge wore the
+  same three colours from 2026-11-27 until 2026-12-11, when every mark left the V.
 - **Renamed on 2026-09-22** (Victor's menu pass): `🟢 Interact Link` → `🟢 Display Interact Link ⧈`,
   `🔳 Display clipboard link` → `🔗 Display clipboard link ⧈` (⧈ = *this shows a QR*),
   `Send Clipboard to Notes / as Prompt` → `Clipboard ↗ Notes / Prompts`, `🤖 Prompts…` →
@@ -179,9 +180,10 @@ with one `launchctl list` every 5 minutes and on every open:
   daemons (KeepAlive / at login), failing first in each. A row is `✅/⏳/❌/💤/📅 name — schedule`;
   a click opens the freshest **non-empty** log (`StandardOutPath` / `StandardErrorPath`) in Console,
   or reveals the plist when there is none. The parent row turns red with `· ❌ N failing`.
-- **⏰ and ❌ drawn along the top edge of the V while something fails**, the failing rows in the
-  V's tooltip. Until 2026-12-11 this was a `⏰❌ N` item of its own; Victor: *"these two icons
-  should stay at the top of the V menu icon, not take space like they do now"*.
+- **Failing jobs show only in the menu**: the ⏰ row turns red, and the V's tooltip names them.
+  Until 2026-12-11 it was a `⏰❌ N` item of its own; for an hour that day ⏰ ❌ were drawn on the V,
+  then Victor: *"stop displaying any icons on top of the V … disturbing and not understandable"*.
+  The V carries no badge at all since (the 🟢/🟡/🟥 training-assistant dot is gone from it too).
 - **Failing** = last exit ≠ 0 except SIGTERM/SIGKILL/SIGINT (a restart, a `kill`), or a KeepAlive
   job with no process. An at-login launcher (`start.sh`) exiting 0 is normal.
 - **Dated jobs retire themselves.** launchd has no "run once": `Month`+`Day` in
