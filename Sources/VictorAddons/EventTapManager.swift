@@ -272,6 +272,14 @@ private let VK_I: CGKeyCode = 0x22
     /// The right click that turned a wheel crop into the glass: its release is
     /// ours too.
     private var spotlightRightSwallowed = false
+    /// **The wheel press under this spotlight drag went out to the app** — it
+    /// began as a bare wheel crop, whose press always passes, and a right click
+    /// made it the glass's. Its release must go out too. Swallowed with the
+    /// rest of the spotlight drag (2026-12-10 → 12-11), it left the window
+    /// server holding the middle button down: PowerPoint went on dragging a
+    /// piece of text behind the pointer and no click landed anywhere until a
+    /// synthetic middle-up was posted (Victor, 2026-12-11, three times that day).
+    private var spotlightPressWentOut = false
 
     /// 🛞 The bare wheel press being watched for a drag or a hold, and whether
     /// it became a crop. Under a lock because the hold timer reads it from main.
@@ -792,6 +800,7 @@ private let VK_I: CGKeyCode = 0x22
             wheelCropLock.unlock()
             if let anchor {
                 spotlightDragging = true
+                spotlightPressWentOut = true
                 spotlightRightSwallowed = true
                 let at = event.location
                 overlayInfo("🛞→🔦 right click during the wheel crop: glass spotlight")
@@ -884,6 +893,11 @@ private let VK_I: CGKeyCode = 0x22
                 } else if type == .otherMouseUp {
                     spotlightDragging = false
                     DispatchQueue.main.async { [weak self] in self?.onGlassSpotlightEnd?(at) }
+                    // A press that went out (the wheel crop's) gets its release.
+                    if spotlightPressWentOut {
+                        spotlightPressWentOut = false
+                        return Unmanaged.passUnretained(event)
+                    }
                 } else {
                     // A second bare press while ours is still down: not ours.
                     return Unmanaged.passUnretained(event)

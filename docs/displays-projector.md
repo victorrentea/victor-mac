@@ -647,6 +647,14 @@ crop"* — so it is the crop's gesture, read by the crop's code.
     the glass up around it at once, the wheel still down resizing it from the corner under
     the hand. Until then a right click cancelled the crop. Not during a dictation: there
     the wheel drag and its right click (the move lock) are Walkie Talkie's.
+    **The wheel's release goes on to the app** (`spotlightPressWentOut`, 2026-12-11): unlike
+    a ⇧ press, this one began as a bare crop press, which always passes — and for a day its
+    release was swallowed with the rest of the spotlight drag. The window server then held
+    the middle button down (`CGEventSource.buttonState(.combinedSessionState, .center)` true,
+    `.hidSystemState` false): PowerPoint went on dragging a piece of text behind the pointer
+    (*"I'm carrying with my mouse a little box"*) and no click landed anywhere, three times
+    that day, until a middle-up was posted. Which app shows it depends on what was under
+    the press; the stuck state was there after every hand-off.
   - **The lag** (*"it's laggy"*): every drag event re-rendered a full-screen drawing-handler
     `maskImage` at Retina density. The cut-out is now a **layer mask on the glass's parent
     view** (`GlassSpotlightMaskLayer`): four opaque slabs round the box and the feather as a
