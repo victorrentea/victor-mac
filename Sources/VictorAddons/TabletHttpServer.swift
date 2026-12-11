@@ -147,6 +147,8 @@ case testTerminalFont
         case testRetinaCap([String: String])
         case testFaceShadow([String: String])
         case testZoomAudioMax([String: String])
+        /// 💬 `CallCaptions`: on/off, screen, hover, injected text, an audio file.
+        case testCallCaptions([String: String])
         /// 🔻 `RetinaShareResolution`: pretend a share (`sharing=`), move the tick (`on=`).
         case testRetinaShareRes([String: String])
         case testShareMenu([String: String])
@@ -409,6 +411,7 @@ case testTerminalFont
     var onTestRetinaCap: (([String: String]) -> String)?
     var onTestFaceShadow: (([String: String]) -> String)?
     var onTestZoomAudioMax: (([String: String]) -> String)?
+    var onTestCallCaptions: (([String: String]) -> String)?
     /// `/test/share-menu` — 📡 the screen-share menu bar item (`ScreenShareMenu`).
     var onTestShareMenu: (([String: String]) -> String)?
     /// `/test/participant-clock` — 🕰️ (`ParticipantClock`).
@@ -835,6 +838,10 @@ case testTerminalFont
                 contentType = "application/json"
                 body = self.onTestRetinaCap?(query) ?? "{\"error\":\"unavailable\"}"
                 if self.onTestRetinaCap == nil { statusCode = 503 }
+            case .testCallCaptions(let query):
+                contentType = "application/json"
+                body = self.onTestCallCaptions?(query) ?? "{\"error\":\"unavailable\"}"
+                if self.onTestCallCaptions == nil { statusCode = 503 }
             case .testZoomAudioMax(let query):
                 contentType = "application/json"
                 body = self.onTestZoomAudioMax?(query) ?? "{\"error\":\"unavailable\"}"
@@ -1308,6 +1315,9 @@ case testTerminalFont
             return .testPresentation
         case "/test/zoom-share":
             return .testZoomShare
+        case "/test/call-captions":
+            return .testCallCaptions(Dictionary(queryItems.compactMap { i in i.value.map { (i.name, $0) } },
+                                                uniquingKeysWith: { _, last in last }))
         case "/test/zoom-audio-max":
             return .testZoomAudioMax(Dictionary(queryItems.compactMap { i in i.value.map { (i.name, $0) } },
                                                 uniquingKeysWith: { _, last in last }))

@@ -86,6 +86,8 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     var onToggleRetinaShareRes: (() -> Void)?
     /// 👤 Face shadow mode picked: draw, switch or take it away now.
     var onFaceShadowMode: (() -> Void)?
+    /// 💬 Call captions ticked/unticked (`CallCaptions`).
+    var onToggleCallCaptions: (() -> Void)?
     /// 🕰️ The participants' clock row was ticked/unticked: show or hide it now.
     var onToggleParticipantClock: (() -> Void)?
     /// Whether Zoom/Teams is sharing right now (`MeetingShareWatch.isSharing`).
@@ -287,6 +289,9 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
             icon: Self.zoomLayoutIcon, action: #selector(toggleAutoLayoutZoomAction),
             tip: "When a Zoom screen share starts, run 🎥 Layout Zoom by itself: meeting left, Participants over Chat right, on the monitor above the Retina.")
+        add(MenuBarManager.ticked(Self.callCaptionsTitle, CallCaptions.isEnabled),
+            icon: MenuBarManager.emojiIcon("💬"), action: #selector(toggleCallCaptionsAction),
+            tip: "Live captions of what the participants say, read off Zoom's/Teams' own audio (never your voice), transcribed on this Mac. Small in the Retina's bottom-right corner and left out of the share; rest the pointer on it and it grows, and the share shows it.")
         add(MenuBarManager.ticked(Self.participantClockTitle, ParticipantClockSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🕰️"), action: #selector(toggleParticipantClockAction),
             tip: "While you share your screen in Zoom/Teams, the participants' time (today's ☕️ Break country) in a small bubble under the menu bar clock, on every screen. Hidden when their clock reads like yours.")
@@ -390,6 +395,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         onToggleParticipantClock?()
     }
     @objc private func toggleZoomAudioMaxAction() { ZoomAudioMaxSettings.isEnabled.toggle() }
+    @objc private func toggleCallCaptionsAction() { onToggleCallCaptions?() }
     @objc private func toggleAutoLayoutZoomAction() { ZoomAutoLayoutSettings.isEnabled.toggle() }
     @objc private func toggleTeamsShareSoundAction() { TeamsShareSoundSettings.isEnabled.toggle() }
     /// Acts on the tick: a capped Retina is given back now.
@@ -408,6 +414,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let virtualDesktopAutoTitle = "Virtual Desktop: auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Auto Share Faceover"
+    static let callCaptionsTitle = "Captions of the participants"
     static let participantClockTitle = "Participants' clock while sharing"
     static let faceShadowTitle = "Show Silhouette when screen sharing in Zoom"
     static let zoomAudioMaxTitle = "Zoom mic + speaker at max on launch"

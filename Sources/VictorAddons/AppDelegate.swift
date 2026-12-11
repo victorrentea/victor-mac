@@ -172,6 +172,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private let pasteNotice = PasteNotice()
     private var meetingDetector: MeetingDetector?
     private var callAudioTap: AnyObject?  // CallAudioTap, macOS 14.2+
+    /// 💬 Live captions of the call's other side (`CallCaptions`), fed by `callAudioTap`.
+    private let callCaptions = CallCaptions()
     /// 📡 Zoom or Teams screen share, debounced — switches the 🎙️ voice meter.
     private let shareWatch = MeetingShareWatch()
     /// 👤 Victor's shadow on the Retina where Zoom composites him over the share.
@@ -1575,6 +1577,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self?.zoomSharePrep?.testSnapshotJSON() ?? "{\"error\":\"unavailable\"}"
         }
         // /test/zoom-audio-max?run=1&on=1|0 — 🔊🎙️ raise both defaults now / move the tick
+        // /test/call-captions?on=1|0&screen=ext&hover=1|0|auto&text=&partial=&file=<audio>
+        tabletServer?.onTestCallCaptions = { [weak self] query in
+            self?.callCaptions.handleTest(query) ?? "{\"error\":\"unavailable\"}"
+        }
         tabletServer?.onTestZoomAudioMax = { [weak self] query in
             guard let self else { return "{\"error\":\"unavailable\"}" }
             if let on = query["on"] { ZoomAudioMaxSettings.isEnabled = on == "1" }
@@ -2131,6 +2137,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             callAudioTap = tap
             tap.start()
         }
+        // 💬 Captions of the participants ride on the same tap; ticking them starts
+        // the tap even when whisper's call channel is off.
+        callCaptions.attachTap = { [weak self] listener in
+            guard let self, #available(macOS 14.2, *) else { return }
+            if listener != nil, self.callAudioTap == nil {
+                let tap = CallAudioTap()
+                self.callAudioTap = tap
+                tap.start()
+            }
+            (self.callAudioTap as? CallAudioTap)?.listener = listener
+        }
+        callCaptions.tapLive = { [weak self] in
+            guard #available(macOS 14.2, *) else { return false }
+            return (self?.callAudioTap as? CallAudioTap)?.isTapping ?? false
+        }
+        screenShareMenu.onToggleCallCaptions = { [weak self] in self?.callCaptions.toggle() }
+        callCaptions.restore()
 
         // 📡🎙️ While Victor screen-shares in Zoom or Teams, measure his voice on
         // the mic the meeting uses; the effects app holds every effect under it.

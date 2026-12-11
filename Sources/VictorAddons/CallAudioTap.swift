@@ -55,6 +55,18 @@ final class CallAudioTap {
     private let pendingLock = NSLock()
     private var pending: [Float] = []
 
+    /// 💬 A second reader beside whisper's socket: `CallCaptions` (2026-12-11).
+    /// Called on the IOProc thread with each converted chunk (16 kHz mono float),
+    /// so it must only copy and hand off. Set and cleared under `listenerLock`.
+    private let listenerLock = NSLock()
+    private var _listener: (([Float]) -> Void)?
+    var listener: (([Float]) -> Void)? {
+        get { listenerLock.lock(); defer { listenerLock.unlock() }; return _listener }
+        set { listenerLock.lock(); _listener = newValue; listenerLock.unlock() }
+    }
+    /// Whether a Zoom/Teams process is being tapped right now (read off `queue`, best effort).
+    var isTapping: Bool { queue.sync { !tappedProcesses.isEmpty } }
+
     func start() {
         queue.async { [weak self] in
             guard let self else { return }
@@ -189,6 +201,7 @@ final class CallAudioTap {
         }
         guard error == nil, out.frameLength > 0, let ch = out.floatChannelData?[0] else { return }
         let samples = UnsafeBufferPointer(start: ch, count: Int(out.frameLength))
+        listener?(Array(samples))
         pendingLock.lock()
         pending.append(contentsOf: samples)
         // Never hold more than 10 s if nobody is reading.

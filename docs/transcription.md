@@ -146,6 +146,44 @@ Live transcription (power-driven), its watchdogs, the 🎙️ "Ce tocmai am spus
   microphone, a socket and a panel on the projector, and none of that is reachable from a script
   through an `NSMenuItem`.
 
+## 💬 Captions of the participants (2026-12-11, prototype)
+
+Victor: *"live captions of everything that anyone but me speaks … voice coming out of the Zoom or
+Teams … in small, decent font I can read. But then when I hover it, it should go bigger for
+everyone to see"*, then *"să stea în colț, dreapta jos … ideal să n-apară în share-ul de Zoom sau
+Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the participants**), remembered in
+`UserDefaults` `callCaptions`.
+
+- **Audio: `CallAudioTap`**, the per-process tap on Zoom/Teams (2026-12-02) that already feeds
+  whisper's call channel. It gets a second reader (`listener`, called on the IOProc thread with each
+  16 kHz mono chunk). Only the participants are on it: Zoom/Teams never play Victor back to himself.
+  It runs only while a meeting holds the mic. Ticking captions starts the tap even when
+  `callAudioTap` is off.
+- **Words: Apple's on-device `SpeechTranscriber`** (`CallCaptionsEngine`, macOS 26,
+  `.progressiveTranscription`: volatile guesses, then a final per stretch of speech). Not the
+  ElevenLabs socket of 🎬: these are clients' voices, so nothing leaves the Mac, and it is free for a
+  whole day of calls. **No Romanian**: `SpeechTranscriber.supportedLocales` on this Mac lists 32
+  locales (en, de, fr, es, it, pt, ja, ko, zh, yue). `defaults write ro.victorrentea.macos-addons
+  callCaptionsLocale en-GB` changes the English variant. The model downloaded itself in < 1 s the
+  first time (`AssetInventory`). Measured with a 16 s `say` clip fed at real time: words on screen
+  ~1–2 s after they were spoken, the text nearly verbatim ("second" came out "2nd").
+- **View: `CallCaptionsPill`**, flush in the **Retina's bottom-right corner** (the screen that is
+  shared; the full frame, since the Dock is on the left and hides). Small: two lines at 15 pt,
+  560 pt wide (the box Victor drew was ~550 × 47 pt), **`sharingType = .none`, so the share does not
+  carry it**. Pointer on it: three lines at 30 pt, 80 % of the screen wide, growing left and up from
+  the same corner (the pointer stays inside, no flapping), **`sharingType = .readOnly`, so the share
+  shows it**. Only the end of what was said is shown (leading words dropped until it fits); the
+  volatile guess is dimmer. Gone 12 s after the last word unless hovered. Click-through; the hover is
+  polled at 20 Hz.
+- **Two traps found while building it.** A plain `setFrame` during the 0.15 s hover animation lost
+  to the animation when it landed (a two-line text in a one-line pill), so every frame change goes
+  through the animator. `NSAttributedString.draw(in:)` silently drops a last line that does not fit
+  whole, and two 15 pt lines measured a fraction over their box, so the text is drawn in a taller
+  rect and the view clips.
+- **Verified:** engine + pill end to end with a file (`/test/call-captions?file=`); the share rule
+  with `screencapture`, which honours `sharingType` as Zoom does (small invisible, big visible,
+  switched at runtime). **Not yet verified in a live Zoom/Teams call.**
+
 ## 🎙️ "Ce tocmai am spus" picker (menu row)
 
 - **🎙️ "Ce tocmai am spus" picker — a menu row, no shortcut since 2026-09-17** (**🎙️ Distil the last 60 s of speech → 📋**, directly above 🔬 Fact-check, because the pair is the same question: act on what was just *said* in the room). It owned **⌘⌃V** until then and lost it to the clipboard→notes append, which is reached for a dozen times a day in any app where this one only means something while Whisper is running — Victor's call. The row carries no key equivalent, because the feature genuinely has none now. — **the last 60 seconds of transcript, distilled into five things worth pasting**; click one (or press its digit) and it goes to the clipboard, which the bottom-left pill then quotes back. Replaced the *Emotional 🥹 Paste* that used to own this key (capture the clipboard on ⌘V, re-clean it on ⌘⌃V via Haiku): both answer "give me a tidy version of that", but the old one could only act on text already written down somewhere, and what gets lost mid-workshop is the sentence just *said out loud*.
