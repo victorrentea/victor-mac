@@ -137,6 +137,12 @@ final class ChromeBridge {
         /// and `screen` below is ignored for the same reason: nothing is placed
         /// because nothing is meant to be looked at.
         var background: Bool = false
+        /// Reload the tab once it is found — ⌘⌃J only (2026-12-11). Interact's
+        /// pages are live views of the session (the wiki graph, the host view):
+        /// going back to one after a while means looking at a stale picture, so
+        /// the key is "take me there *and* show me now". Never for a page with
+        /// state worth keeping (Gmail, the notes doc, the music).
+        var reload: Bool = false
     }
 
     /// Ask the extension to go to the tab already showing this page.
@@ -176,6 +182,7 @@ final class ChromeBridge {
             var json = "{\"type\":\"focus-or-open\",\"match\":[\(patterns)]," +
                        "\"url\":\(url.map(Self.jsonString) ?? "null")," +
                        "\"resume\":\(spec.resume),\"background\":\(spec.background)," +
+                       "\"reload\":\(spec.reload)," +
                        "\"screen\":{\"left\":\(Int(screen.minX)),\"top\":\(Int(screen.minY))," +
                        "\"width\":\(Int(screen.width)),\"height\":\(Int(screen.height))}"
             if let c = spec.contains { json += ",\"contains\":\(Self.jsonString(c))" }
