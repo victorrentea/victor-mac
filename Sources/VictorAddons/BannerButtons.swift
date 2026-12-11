@@ -9,7 +9,7 @@ import Cocoa
 enum BannerAction: String, CaseIterable {
     case send = "Send"
     case cancel = "Cancel"
-    case discard = "Discard"
+    case discard = "Drop"
     case keep = "Keep"
     case undo = "Undo"
     case start = "Start"
