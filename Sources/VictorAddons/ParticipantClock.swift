@@ -57,7 +57,20 @@ enum ParticipantClockPolicy {
 /// visibility change. The bar is resampled on show, on a Space switch, when the
 /// frontmost window moves to another screen and every 10 s: Tahoe's bar changes
 /// with what is behind it and whether it is the lit one.
+/// 🕰️ The 📡 menu's "Participants' clock while sharing" row (2026-12-11, Victor: *"ceasul să
+/// apară doar atâta vreme cât am share-ul de ecran pornit. Și feature-ul să fie un toggle"*).
+/// Ticked (default): the clock shows only while Zoom/Teams shares the screen. Unticked: never.
+enum ParticipantClockSettings {
+    static let key = "ParticipantClock.enabled"
+    static var isEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+}
+
 final class ParticipantClock {
+    /// Whether Zoom/Teams shares the screen now (`MeetingShareWatch.isSharing`). Nil ⇒ never shown.
+    var isSharing: (() -> Bool)?
     private struct Tab {
         let panel: NSPanel
         let screen: NSScreen
@@ -100,6 +113,8 @@ final class ParticipantClock {
     var snapshot: [String: Any] {
         ["shown": !tabs.isEmpty,
          "text": lastText ?? NSNull(),
+         "enabled": ParticipantClockSettings.isEnabled,
+         "sharing": isSharing?() ?? false,
          "country": BreakCountry.savedToday()?.name ?? NSNull(),
          "frames": tabs.map { t in [Int(t.panel.frame.minX), Int(t.panel.frame.minY),
                                     Int(t.panel.frame.width), Int(t.panel.frame.height)] },
@@ -111,7 +126,8 @@ final class ParticipantClock {
     func tick() {
         let now = Date()
         let country = BreakCountry.savedToday()
-        guard let country,
+        guard ParticipantClockSettings.isEnabled, isSharing?() == true,
+              let country,
               ParticipantClockPolicy.isShown(participants: country.timeZone, local: .current, at: now) else {
             hide()
             return

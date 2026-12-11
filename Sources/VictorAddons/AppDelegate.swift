@@ -2009,6 +2009,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 self?.participantClock.tick()
             }
         }
+        participantClock.isSharing = { [weak self] in self?.shareWatch.isSharing ?? false }
+        screenShareMenu.onToggleParticipantClock = { [weak self] in self?.participantClock.tick() }
         participantClock.start()
         menuBarManager.onStopwatch = { [weak self] in
             DispatchQueue.main.async { self?.stopwatch.startStopwatch() }
@@ -2123,6 +2125,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             VoiceMeter.shared.setSharing(sharing)
             if let self { self.faceShadow.setZoomSharing(sharing && self.shareWatch.lastRaw.zoom) }
             self?.retinaShareRes.sharing = sharing
+            self?.participantClock.tick()
             self?.screenShareMenu.refresh()
             // 🎥 A Zoom share just started: lay the meeting out again (ticked row in 📡).
             if let self, ZoomAutoLayoutSettings.shouldRun(sharingNow: sharing,
