@@ -45,8 +45,10 @@ final class ShareZoom: NSObject, SCStreamOutput, SCStreamDelegate {
         /// screen is this zoom and not the desktop (Victor, 2026-10-27: *"niște zigzag
         /// negru la marginea ecranului… la orice moment de timp"*). Black only: the thin
         /// light line that rode its inner edge went on 2026-11-02 (*"scoate linia gri…
-        /// lasă doar negru"*). Never magnified.
+        /// lasă doar negru"*); since 2026-12-11 a quieter 1 pt grey one is back
+        /// (`rim`, `ZigzagFrame.rim`). Never magnified.
         let edge = CAShapeLayer()
+        let rim: CAShapeLayer
         static let edgeTooth: CGFloat = 28
         static let edgeDepth: CGFloat = 12
         static let edgeBand: CGFloat = 3
@@ -166,6 +168,8 @@ final class ShareZoom: NSObject, SCStreamOutput, SCStreamDelegate {
             doorFill.fillColor = NSColor.systemRed.cgColor
             doorFill.opacity = 0
             doorFill.mask = doorFillMask
+            rim = ZigzagFrame.rim(view.bounds)
+            edge.addSublayer(rim)
             edge.addSublayer(doorFill)
             edge.addSublayer(doorLine)
             view.layer?.addSublayer(image)
@@ -191,10 +195,10 @@ final class ShareZoom: NSObject, SCStreamOutput, SCStreamDelegate {
             guard on != edgeShown else { return }
             edgeShown = on
             if on, animated {
-                sharpAt = CACurrentMediaTime() + ZigzagFrame.appear(edge: edge, line: doorLine)
+                sharpAt = CACurrentMediaTime() + ZigzagFrame.appear(edge: edge, lines: [rim, doorLine])
             } else {
                 fillDoor(nil)
-                ZigzagFrame.set(edge: edge, line: doorLine, sharp: true, visible: on)
+                ZigzagFrame.set(edge: edge, lines: [rim, doorLine], sharp: true, visible: on)
             }
         }
 
@@ -877,7 +881,7 @@ final class ShareZoom: NSObject, SCStreamOutput, SCStreamDelegate {
                 publishCursor(nil)
                 restoreCursor()
                 pointerSpeed.restore()
-                leavingUntil = now + ZigzagFrame.disappear(edge: s.edge, line: s.doorLine)
+                leavingUntil = now + ZigzagFrame.disappear(edge: s.edge, lines: [s.rim, s.doorLine])
             }
             if let until = leavingUntil, now < until {
                 // Meanwhile the picture keeps easing its last half-percent down to

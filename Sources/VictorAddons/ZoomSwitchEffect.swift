@@ -56,10 +56,12 @@ final class ZoomSwitchEffect {
         edge.fillRule = .evenOdd
         edge.fillColor = NSColor.black.cgColor
         root.addSublayer(edge)
+        let rim = ZigzagFrame.rim(view.bounds)
+        edge.addSublayer(rim)
 
         let total: CFTimeInterval
         if engine == .share {
-            let shown = ZigzagFrame.appear(edge: edge, after: Self.lead)
+            let shown = ZigzagFrame.appear(edge: edge, lines: [rim], after: Self.lead)
             let start = CACurrentMediaTime() + shown + Self.hold
             for layer in [edge] {
                 let out = CABasicAnimation(keyPath: "opacity")
@@ -73,7 +75,7 @@ final class ZoomSwitchEffect {
             }
             total = shown + Self.hold + Self.fade
         } else {
-            total = ZigzagFrame.disappear(edge: edge, after: Self.lead)
+            total = ZigzagFrame.disappear(edge: edge, lines: [rim], after: Self.lead)
         }
         self.panel = panel
         panel.orderFrontRegardless()

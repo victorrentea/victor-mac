@@ -404,7 +404,10 @@ capture path carries. Same trade as the 🔍 Pink Panther glass (tile #6 in
   2026-10-27: *"niște zigzag negru la marginea ecranului… la orice moment de timp"*):
   teeth 28 pt apart, 12 pt deep, on a 3 pt band, pointing in, **black only** (a 1.5 pt light
   line on their inner edge, there so the teeth showed over a dark terminal, was removed on
-  2026-11-02: *"scoate linia gri… lasă doar negru"*). Over the
+  2026-11-02: *"scoate linia gri… lasă doar negru"*). Since 2026-12-11 a **1 pt grey rim**
+  (white 0.5 at 50 %) rides that inner edge again (`ZigzagFrame.rim`, also on the ⌥ + wheel
+  click flip): Victor wanted the 1 pt grey line macOS draws round a window flush with the
+  screen edge (~50/255 over black on a screenshot), far quieter than the old line. Over the
   picture, never magnified, so the share carries it too (`Stage.zigzagRing`). It comes
   and goes in two beats, never a pop: in, a flat band fades in and its teeth grow; out,
   they flatten and the band fades (`ZigzagFrame`, 2026-11-02; a 0.18 s fade from 11-01).

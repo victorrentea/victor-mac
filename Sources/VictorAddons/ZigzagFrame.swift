@@ -25,57 +25,81 @@ enum ZigzagFrame {
         return p
     }
 
-    /// The frame's inner outline, which `line` (a sublayer riding it) strokes.
+    /// A 1 pt grey line along the frame's inner edge (Victor, 2026-12-11: *"1px gray
+    /// border interior pe franjuri, exact cum … macul pare că pune un border de 1px
+    /// gri"*) — what a window flush with the screen edge wears when not zoomed: ~50/255
+    /// over the black, measured on a screenshot. Not the white 55 % × 1.5 pt line taken
+    /// out on 2026-11-02, which was far louder. Add it as a sublayer of the frame, so it
+    /// fades with it, and pass it in `lines` so its teeth grow with the frame's.
+    static func rim(_ bounds: CGRect) -> CAShapeLayer {
+        let rim = CAShapeLayer()
+        rim.frame = bounds
+        rim.path = ring(bounds, sharpness: 1)
+        rim.fillColor = nil
+        rim.strokeColor = NSColor(white: 0.5, alpha: 0.5).cgColor
+        rim.lineWidth = 1
+        rim.lineJoin = .miter
+        rim.actions = ["path": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        return rim
+    }
+
+    /// The frame's inner outline, which `lines` (sublayers riding it) stroke.
     static func ring(_ bounds: CGRect, sharpness: CGFloat) -> CGPath {
         ShareZoom.zigzagRing(size: bounds.size, sharpness: sharpness)
     }
 
     /// Sets the frame sharp or flat, visible or not, with no animation left on it.
-    static func set(edge: CAShapeLayer, line: CAShapeLayer? = nil, sharp: Bool, visible: Bool) {
+    static func set(edge: CAShapeLayer, lines: [CAShapeLayer] = [], sharp: Bool, visible: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         edge.removeAllAnimations()
         edge.opacity = visible ? 1 : 0
         edge.path = fill(edge.bounds, sharpness: sharp ? 1 : 0)
-        line?.removeAllAnimations()
-        line?.path = ring(edge.bounds, sharpness: sharp ? 1 : 0)
+        for line in lines {
+            line.removeAllAnimations()
+            line.path = ring(edge.bounds, sharpness: sharp ? 1 : 0)
+        }
         CATransaction.commit()
     }
 
     /// Fade in flat, then sharpen, starting `delay` from now (nothing shows before).
     /// Answers how long it takes, delay included.
     @discardableResult
-    static func appear(edge: CAShapeLayer, line: CAShapeLayer? = nil,
+    static func appear(edge: CAShapeLayer, lines: [CAShapeLayer] = [],
                        after delay: CFTimeInterval = 0) -> CFTimeInterval {
         // One transaction for the end state and the animations: committed apart, the
         // end state reached the screen a frame early — the frame blinked (2026-11-02).
         CATransaction.begin()
         defer { CATransaction.commit() }
-        set(edge: edge, line: line, sharp: true, visible: true)
+        set(edge: edge, lines: lines, sharp: true, visible: true)
         let now = CACurrentMediaTime() + delay
         let flat = fill(edge.bounds, sharpness: 0), sharp = fill(edge.bounds, sharpness: 1)
         edge.add(anim("opacity", 0, 1, at: now, for: fadeIn, ease: .easeOut, holdBefore: true), forKey: "fade")
         edge.add(anim("path", flat, sharp, at: now + fadeIn, for: sharpen, ease: .easeOut, holdBefore: true),
                  forKey: "sharpness")
-        line?.add(anim("path", ring(edge.bounds, sharpness: 0), ring(edge.bounds, sharpness: 1),
-                       at: now + fadeIn, for: sharpen, ease: .easeOut, holdBefore: true), forKey: "sharpness")
+        for line in lines {
+            line.add(anim("path", ring(edge.bounds, sharpness: 0), ring(edge.bounds, sharpness: 1),
+                          at: now + fadeIn, for: sharpen, ease: .easeOut, holdBefore: true), forKey: "sharpness")
+        }
         return delay + fadeIn + sharpen
     }
 
     /// Flatten, then fade out, starting `delay` from now (sharp until then). Answers
     /// how long it takes, delay included.
     @discardableResult
-    static func disappear(edge: CAShapeLayer, line: CAShapeLayer? = nil,
+    static func disappear(edge: CAShapeLayer, lines: [CAShapeLayer] = [],
                           after delay: CFTimeInterval = 0) -> CFTimeInterval {
         CATransaction.begin()
         defer { CATransaction.commit() }
-        set(edge: edge, line: line, sharp: false, visible: false)
+        set(edge: edge, lines: lines, sharp: false, visible: false)
         let now = CACurrentMediaTime() + delay
         let flat = fill(edge.bounds, sharpness: 0), sharp = fill(edge.bounds, sharpness: 1)
         edge.add(anim("path", sharp, flat, at: now, for: flatten, ease: .easeIn, holdBefore: true),
                  forKey: "sharpness")
-        line?.add(anim("path", ring(edge.bounds, sharpness: 1), ring(edge.bounds, sharpness: 0),
-                       at: now, for: flatten, ease: .easeIn, holdBefore: true), forKey: "sharpness")
+        for line in lines {
+            line.add(anim("path", ring(edge.bounds, sharpness: 1), ring(edge.bounds, sharpness: 0),
+                          at: now, for: flatten, ease: .easeIn, holdBefore: true), forKey: "sharpness")
+        }
         edge.add(anim("opacity", 1, 0, at: now + flatten, for: fadeOut, ease: .easeIn, holdBefore: true),
                  forKey: "fade")
         return delay + flatten + fadeOut
