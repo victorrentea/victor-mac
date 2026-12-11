@@ -43,16 +43,19 @@ struct QuickVotes: Equatable {
     var showsYesNo: Bool { yes + no > 0 }
     var showsAbcd: Bool { abcdVoters > 0 }
 
-    /// The pill's line: "🗳️ Vote   3 × ✅ · 1 × ❌ · 2 × 🇦 · 1 × 🇨" — only what someone picked
+    /// The pill's line: "🗳️ Vote:  ✅7 · 🇦3 · ❌2 · 🇨1" — only what someone picked
     /// (Victor, 2026-12-11: *"you only display the X in case someone votes for X … same for the
-    /// options"*); empty when nobody answered anything. A person who ticked several letters
-    /// counts once under each of them (the daemon keeps one set of letters per person).
+    /// options"*), emoji then count with nothing between, so it reads at a glance, and the most
+    /// voted first (*"mereu prima opțiune să fie cea care are cel mai multe voturi"*); a tie
+    /// keeps ✅ ❌ 🇦 🇧 🇨 🇩 order. Empty when nobody answered anything. A person who ticked
+    /// several letters counts once under each of them (the daemon keeps one set per person).
     var text: String {
-        var parts: [String] = []
-        if yes > 0 { parts.append("\(yes) × ✅") }
-        if no > 0 { parts.append("\(no) × ❌") }
-        for (glyph, n) in zip(Self.glyphs, abcd) where n > 0 { parts.append("\(n) × \(glyph)") }
-        return parts.isEmpty ? "" : "🗳️ Vote   " + parts.joined(separator: " · ")
+        let all = [("✅", yes), ("❌", no)] + Array(zip(Self.glyphs, abcd))
+        let picked = all.enumerated()
+            .filter { $0.element.1 > 0 }
+            .sorted { ($0.element.1, -$0.offset) > ($1.element.1, -$1.offset) }
+            .map { "\($0.element.0)\($0.element.1)" }
+        return picked.isEmpty ? "" : "🗳️ Vote:  " + picked.joined(separator: " · ")
     }
 }
 

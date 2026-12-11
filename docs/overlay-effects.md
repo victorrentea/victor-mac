@@ -92,7 +92,7 @@ bottom, so I quickly see without opening the Interact what they voted"*.
   overlay WebSocket, throttled to 0.5 s: `yes`, `no`, `yes_no_resets_in_s`, `abcd` {A,B,C,D},
   `abcd_voters`, `abcd_resets_in_s`. Each group forgets itself 5 min after its last answer.
 - **One pill in the bottom-left stack**, like 📸 Group Photo, on `pillScreens`:
-  `🗳️ Vote   5 × ✅ · 2 × ❌ · 3 × 🇦 · 1 × 🇨 · 2 × 🇩` — **only what somebody picked** (no ❌ until
+  `🗳️ Vote:  ✅5 · 🇦3 · ❌2 · 🇩2 · 🇨1` — emoji then count, **most voted first** (a tie keeps ✅ ❌ 🇦 🇧 🇨 🇩 order), **only what somebody picked** (no ❌ until
   someone says no, no letter nobody ticked), and the letters are the **same 🇦 🇧 🇨 🇩
   regional-indicator emojis** the participants tap in Interact, not plain A/B/C/D (two of them
   side by side would fuse into a flag, e.g. 🇨🇩 — a count always sits between them). Someone who
