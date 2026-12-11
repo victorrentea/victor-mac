@@ -620,7 +620,9 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
     private func syncItem() {
         let visible = enabled || countdown != nil || breakActive
         if visible, statusItem == nil {
+            Self.restoreSlot()
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.autosaveName = Self.autosaveName
             item.menu = menu
             statusItem = item
             tick = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.refresh() }
@@ -628,12 +630,36 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         } else if !visible, let item = statusItem {
             tick?.invalidate(); tick = nil
             blinkTimer?.invalidate(); blinkTimer = nil
+            Self.rememberSlot()
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
             setPingField("")
             onSlotDrawn?()
         }
         refresh()
+    }
+
+    // MARK: - Where Victor ⌘-dragged it
+
+    /// The 🧠 slot comes and goes (hidden 3 h after a break, back at the next one's end).
+    /// Unnamed, AppKit called it `Item-<n>` by creation order, and n changed with
+    /// whatever else this app had on the bar at that moment, so a ⌘-drag was saved
+    /// under one name and the next show read another (Victor, 2026-12-11). Named, the
+    /// position lives in `NSStatusItem Preferred Position brain-battery`; macOS may drop
+    /// that key when the item leaves the bar, so a copy is kept beside it and put back
+    /// before the next show.
+    static let autosaveName = "brain-battery"
+    private static let positionKey = "NSStatusItem Preferred Position \(autosaveName)"
+    private static let backupKey = "BrainBatterySlotPosition"
+
+    private static func rememberSlot() {
+        let d = UserDefaults.standard
+        if let p = d.object(forKey: positionKey) as? Double { d.set(p, forKey: backupKey) }
+    }
+
+    private static func restoreSlot() {
+        let d = UserDefaults.standard
+        if let p = d.object(forKey: backupKey) as? Double { d.set(p, forKey: positionKey) }
     }
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }

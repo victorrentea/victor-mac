@@ -202,9 +202,6 @@ enum BackgroundJobsPolicy {
         failing == 0 ? "⏰ Background jobs (\(total))" : "⏰ Background jobs · ❌ \(failing) failing"
     }
 
-    /// The bar item: present only while something fails.
-    static func statusTitle(failing: Int) -> String { failing == 0 ? "" : "⏰❌ \(failing)" }
-
     /// Three groups in the submenu: what runs on a timer, what is dated, what stays up.
     static func groups(_ jobs: [BackgroundJob]) -> [[BackgroundJob]] {
         let sorted = jobs.sorted { (health($0) == .failing ? 0 : 1, shortName($0.label)) < (health($1) == .failing ? 0 : 1, shortName($1.label)) }
@@ -225,21 +222,21 @@ enum BackgroundJobsPolicy {
 /// every 5 minutes:
 /// - **💬 → ⏰ Background jobs**: one row per job, grouped (timers · dated · daemons), with its
 ///   health; a click opens its log, or reveals the plist when it has none.
-/// - **⏰❌ N on the menu bar** only while something fails, like 🖥️ VM only while a VM runs.
+/// - **⏰ ❌ drawn on the V** only while something fails (`onFailingChanged`), no bar slot of its
+///   own since 2026-12-11 (Victor: *"să stea pe iconița V, nu să ocupe loc"*).
 /// - **Dated jobs retire themselves.** launchd has no "run once": a `Month`+`Day` calendar job
 ///   fires again next year. Once every date it names has passed since the plist was written
 ///   (plus a day), it is booted out and its plist moved to `~/.victor-addons/expired-launchagents/`.
 final class BackgroundJobs: NSObject, NSMenuDelegate {
     static let pollInterval: TimeInterval = 300
-    static let autosaveName = "backgroundJobs"
-    static let preferredPosition = 240
     static let agentsDir = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents")
     static let expiredDir = (NSHomeDirectory() as NSString).appendingPathComponent(".victor-addons/expired-launchagents")
 
     let menuItem = NSMenuItem(title: BackgroundJobsPolicy.parentTitle(total: 0, failing: 0), action: nil, keyEquivalent: "")
     private let submenu = NSMenu()
-    private let barMenu = NSMenu()
-    private var statusItem: NSStatusItem?
+    /// Main thread: the failing jobs' rows (empty when all is well), for the V's ⏰ ❌ marks and tooltip.
+    var onFailingChanged: (([String]) -> Void)?
+    private var lastFailingRows: [String] = []
     private var jobs: [BackgroundJob] = []   // main thread only
     private let queue = DispatchQueue(label: "ro.victorrentea.background-jobs", qos: .utility)
     private var timer: DispatchSourceTimer?
@@ -248,8 +245,6 @@ final class BackgroundJobs: NSObject, NSMenuDelegate {
         super.init()
         submenu.delegate = self
         submenu.autoenablesItems = false
-        barMenu.delegate = self
-        barMenu.autoenablesItems = false
         menuItem.submenu = submenu
         menuItem.isEnabled = true
     }
@@ -343,27 +338,11 @@ final class BackgroundJobs: NSObject, NSMenuDelegate {
                 .foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0),
             ])
         }
-        showStatusItem(failing: now)
-    }
-
-    private func showStatusItem(failing: [BackgroundJob]) {
-        guard !failing.isEmpty else {
-            if let item = statusItem { NSStatusBar.system.removeStatusItem(item) }
-            statusItem = nil
-            return
+        let rows = now.map { BackgroundJobsPolicy.rowTitle($0) }
+        if rows != lastFailingRows {
+            lastFailingRows = rows
+            onFailingChanged?(rows)
         }
-        if statusItem == nil {
-            // Same notch trap as 🖥️ VM: a new item lands under the notch unless pinned near the clock.
-            let key = "NSStatusItem Preferred Position \(Self.autosaveName)"
-            if UserDefaults.standard.object(forKey: key) == nil { UserDefaults.standard.set(Self.preferredPosition, forKey: key) }
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            item.autosaveName = Self.autosaveName
-            item.isVisible = true
-            item.menu = barMenu
-            statusItem = item
-        }
-        statusItem?.button?.title = BackgroundJobsPolicy.statusTitle(failing: failing.count)
-        statusItem?.button?.toolTip = failing.map { BackgroundJobsPolicy.rowTitle($0) }.joined(separator: "\n")
     }
 
     /// Re-read on open, so the rows are the state now, not five minutes ago.
@@ -371,16 +350,9 @@ final class BackgroundJobs: NSObject, NSMenuDelegate {
         let fresh = Self.readJobs()
         show(fresh)
         menu.removeAllItems()
-        let shown = menu === barMenu ? [failing] : BackgroundJobsPolicy.groups(jobs)
-        for (i, group) in shown.enumerated() {
+        for (i, group) in BackgroundJobsPolicy.groups(jobs).enumerated() {
             if i > 0 { menu.addItem(.separator()) }
             for job in group { menu.addItem(row(job)) }
-        }
-        if menu === barMenu {
-            menu.addItem(.separator())
-            let all = NSMenuItem(title: "All \(jobs.count) jobs are in 💬 → ⏰ Background jobs", action: nil, keyEquivalent: "")
-            all.isEnabled = false
-            menu.addItem(all)
         }
     }
 

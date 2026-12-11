@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 10, 19:36"
+    static let BUILD_TIME = "Dec 11, 09:07"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -77,6 +77,9 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     private var memoryBlinkTimer: Timer?
     private var memoryBlinkOn: Bool = false
     private var isMemoryHurting: Bool = false
+    /// ⏰ Rows of the background jobs failing now (`BackgroundJobs.onFailingChanged`); non-empty
+    /// ⇒ ⏰ and ❌ drawn along the V's top edge, the rows in its tooltip.
+    private var failingJobRows: [String] = []
     private var isTranscribing: Bool = false
     private var isTranscriptionStale: Bool = false
     /// 🟢/🟠/🟥 What the 🎙️ menu's choice says whisper should do.
@@ -206,6 +209,12 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         guard let button = statusItem.button else { return }
         button.image = makeLogoIcon(badge: nil)
         statusItem.menu = menu
+        backgroundJobs.onFailingChanged = { [weak self] rows in
+            self?.failingJobRows = rows
+            self?.statusItem.button?.toolTip = rows.isEmpty ? nil
+                : (["⏰ Background job failing:"] + rows + ["All jobs: 💬 → ⏰ Background jobs"]).joined(separator: "\n")
+            self?.refreshMenuIcon()
+        }
         // 🎙️ Created after the V, so macOS puts it just left of it.
         micStatusItem = MicStatusItem(fill: { [weak self] menu in self?.fillMicMenu(menu) },
                                       onDefaultInputChange: { [weak self] in self?.refreshMicItem() })
@@ -1684,9 +1693,24 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         composite.lockFocus()
         inked.draw(in: NSRect(origin: .zero, size: size))
         if let badge, !badge.isEmpty { drawBadge(badge, canvas: size) }
+        if !failingJobRows.isEmpty { drawFailingJobMarks(canvas: size) }
         composite.unlockFocus()
         composite.isTemplate = false
         return composite
+    }
+
+    /// ⏰ ❌ along the V's top edge while a background job fails — they had a bar slot of
+    /// their own (`⏰❌ 1`) until 2026-12-11; Victor: *"these two icons should stay at the
+    /// top of the V menu icon, not take space"*. The count left with the slot: the 💬 →
+    /// ⏰ row says it, and the tooltip names each job.
+    private func drawFailingJobMarks(canvas: NSSize) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 7)]
+        for (mark, left) in [("⏰", true), ("❌", false)] {
+            let str = mark as NSString
+            let sz = str.size(withAttributes: attrs)
+            let x = left ? -1 : canvas.width - sz.width + 1
+            str.draw(at: NSPoint(x: x, y: canvas.height - sz.height + 1), withAttributes: attrs)
+        }
     }
 
     // MARK: - 🟥 Memory pressure plate

@@ -179,8 +179,9 @@ with one `launchctl list` every 5 minutes and on every open:
   daemons (KeepAlive / at login), failing first in each. A row is `✅/⏳/❌/💤/📅 name — schedule`;
   a click opens the freshest **non-empty** log (`StandardOutPath` / `StandardErrorPath`) in Console,
   or reveals the plist when there is none. The parent row turns red with `· ❌ N failing`.
-- **⏰❌ N on the menu bar only while something fails** — the 🖥️ VM pattern: an item that exists
-  only when there is something to do, pinned near the clock the first time (notch).
+- **⏰ and ❌ drawn along the top edge of the V while something fails**, the failing rows in the
+  V's tooltip. Until 2026-12-11 this was a `⏰❌ N` item of its own; Victor: *"these two icons
+  should stay at the top of the V menu icon, not take space like they do now"*.
 - **Failing** = last exit ≠ 0 except SIGTERM/SIGKILL/SIGINT (a restart, a `kill`), or a KeepAlive
   job with no process. An at-login launcher (`start.sh`) exiting 0 is normal.
 - **Dated jobs retire themselves.** launchd has no "run once": `Month`+`Day` in

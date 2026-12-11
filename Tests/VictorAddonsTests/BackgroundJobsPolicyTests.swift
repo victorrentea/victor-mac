@@ -140,7 +140,6 @@ final class BackgroundJobsPolicyTests: XCTestCase {
     func testTitles() {
         XCTAssertEqual(BackgroundJobsPolicy.parentTitle(total: 30, failing: 0), "⏰ Background jobs (30)")
         XCTAssertEqual(BackgroundJobsPolicy.parentTitle(total: 30, failing: 1), "⏰ Background jobs · ❌ 1 failing")
-        XCTAssertEqual(BackgroundJobsPolicy.statusTitle(failing: 0), "")
         XCTAssertEqual(BackgroundJobsPolicy.rowTitle(job(.every(86400), exit: 1)), "❌ x — daily · exit 1")
     }
 
