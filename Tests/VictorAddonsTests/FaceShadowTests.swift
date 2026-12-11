@@ -59,18 +59,17 @@ final class FaceShadowTests: XCTestCase {
 
     func testShownOnlyWhileZoomSharesUnlessOffOrForced() {
         XCTAssertTrue(FaceShadowSettings.shouldShow(mode: .silhouette, zoomSharing: true, forced: nil))
-        XCTAssertTrue(FaceShadowSettings.shouldShow(mode: .box, zoomSharing: true, forced: nil))
         XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .silhouette, zoomSharing: false, forced: nil))
         XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .off, zoomSharing: true, forced: nil))
         XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .off, zoomSharing: true, forced: true),
                        "Off wins even over the test hook")
-        XCTAssertTrue(FaceShadowSettings.shouldShow(mode: .box, zoomSharing: false, forced: true))
-        XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .box, zoomSharing: true, forced: false))
+        XCTAssertTrue(FaceShadowSettings.shouldShow(mode: .silhouette, zoomSharing: false, forced: true))
+        XCTAssertFalse(FaceShadowSettings.shouldShow(mode: .silhouette, zoomSharing: true, forced: false))
     }
 
-    /// 2026-12-11: a `box` left stored by the old submenu drew a rectangle under a
-    /// ticked "Show Silhouette" row, and no menu click could bring the outline back.
-    func testStoredBoxReadsAsSilhouetteAndBoxIsNeverStored() {
+    /// 2026-12-11: a `box` left stored by the deleted Box mode drew a rectangle under
+    /// a ticked "Show Silhouette" row. Box is gone; only silhouette or off.
+    func testOnlySilhouetteOrOffAndAStoredBoxReadsAsSilhouette() {
         let key = FaceShadowSettings.modeKey
         let saved = UserDefaults.standard.object(forKey: key)
         defer { UserDefaults.standard.set(saved, forKey: key); FaceShadowSettings.mode = .silhouette }
@@ -79,9 +78,8 @@ final class FaceShadowTests: XCTestCase {
         UserDefaults.standard.set("box", forKey: key)
         XCTAssertEqual(FaceShadowSettings.mode, .silhouette)
 
-        FaceShadowSettings.mode = .box
-        XCTAssertEqual(FaceShadowSettings.mode, .box, "the test hook still gets its box")
-        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "silhouette", "but it is never stored")
+        XCTAssertEqual(FaceShadowMode.allCases, [.off, .silhouette])
+        XCTAssertNil(FaceShadowMode(rawValue: "box"), "/test/face-shadow?mode=box does nothing")
 
         FaceShadowSettings.mode = .off
         XCTAssertEqual(FaceShadowSettings.mode, .off)

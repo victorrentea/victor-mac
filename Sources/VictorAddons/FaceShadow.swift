@@ -31,19 +31,19 @@ import Vision
 /// frame's height, off by default). The device format is re-pinned, never changed, so
 /// the meeting's feed is untouched; frames are scaled by the output.
 ///
-/// **Box** is the fallback: the same frame as a rounded 20 % rectangle, no
-/// camera at all. **Off** draws nothing. One submenu in 📡, `FaceShadowSettings.mode`.
+/// **Off** draws nothing; there is no other shape. A rounded-rectangle **Box**
+/// fallback existed for its first day and was deleted on 2026-12-11 — Victor:
+/// *"nu vreau să văd niciodată box"*. One tick in 📡, `FaceShadowSettings.mode`.
 ///
 /// Out of any capture (`sharingType = .none`) and out of 🔎 `ShareZoom`'s film
 /// (`windowIDs`), at Mirror's silhouette level: above ShareZoom, under Victor Effects.
 enum FaceShadowMode: String, CaseIterable {
-    case off, silhouette, box
+    case off, silhouette
 
     var title: String {
         switch self {
         case .off: return "Off"
         case .silhouette: return "Silhouette"
-        case .box: return "Box"
         }
     }
 }
@@ -118,23 +118,12 @@ enum FaceShadowSettings {
     static let mirrorKey = "FaceShadow.mirror"
     static let insetKey = "FaceShadow.inset"
 
-    /// Box through the test hook only, never stored: lasts until the app restarts.
-    private static var boxForTest = false
-
-    /// Default **silhouette**: Victor asked for it by name. Only on/off is stored.
-    /// Box used to be stored too (the old Box/Off submenu); once that submenu went,
-    /// a stored `box` stayed ticked as "Show Silhouette" and drew a rectangle that no
-    /// menu click could turn back into his outline (2026-12-11). A stored `box`
-    /// therefore reads as silhouette.
+    /// Default **silhouette**: Victor asked for it by name. Anything stored but
+    /// `off` reads as silhouette — a `box` left by the deleted Box mode drew a
+    /// rectangle under a ticked "Show Silhouette" row on 2026-12-11.
     static var mode: FaceShadowMode {
-        get {
-            if UserDefaults.standard.string(forKey: modeKey) == FaceShadowMode.off.rawValue { return .off }
-            return boxForTest ? .box : .silhouette
-        }
-        set {
-            boxForTest = newValue == .box
-            UserDefaults.standard.set((newValue == .off ? FaceShadowMode.off : .silhouette).rawValue, forKey: modeKey)
-        }
+        get { UserDefaults.standard.string(forKey: modeKey) == FaceShadowMode.off.rawValue ? .off : .silhouette }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: modeKey) }
     }
 
     /// Last cut-out `ZoomSharePrep` reached in the picker.
@@ -346,24 +335,12 @@ final class FaceShadow: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         CATransaction.setDisableActions(true)
         shadowLayer.backgroundColor = NSColor.black.withAlphaComponent(alpha).cgColor
         glowLayer.opacity = glowAlpha
-        switch mode {
-        case .box:
-            let d = (size.height * inset).rounded()
-            shadowLayer.frame = bounds.insetBy(dx: d, dy: d)
-            shadowLayer.cornerRadius = min(24, size.height * 0.08)
-            shadowLayer.mask = nil
-            shadowLayer.borderWidth = 2
-            shadowLayer.borderColor = NSColor.white.withAlphaComponent(CGFloat(glowAlpha) * 0.6).cgColor
-            glowLayer.isHidden = true
-        case .silhouette, .off:
-            shadowLayer.frame = bounds
-            shadowLayer.cornerRadius = 0
-            shadowLayer.borderWidth = 0
-            maskLayer.frame = shadowLayer.bounds
-            shadowLayer.mask = maskLayer
-            glowLayer.frame = shadowLayer.bounds
-            glowLayer.isHidden = false
-        }
+        // Always through the person mask: with no mask yet (camera starting, or no
+        // access) nothing shows — never a filled rectangle.
+        shadowLayer.frame = bounds
+        shadowLayer.mask = maskLayer
+        maskLayer.frame = shadowLayer.bounds
+        glowLayer.frame = shadowLayer.bounds
         CATransaction.commit()
         shownMode = mode
     }
