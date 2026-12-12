@@ -285,7 +285,7 @@ final class SearchResultsView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingMiddle
         let color = selected ? NSColor.labelColor : NSColor.secondaryLabelColor.withAlphaComponent(dim == 1 ? 0.9 : 0.6)
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: color,
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13.2), .foregroundColor: color,
                                                          .paragraphStyle: style]
         var caption = cell.caption
         if hit.hidden == true, let eye = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "hidden")?
