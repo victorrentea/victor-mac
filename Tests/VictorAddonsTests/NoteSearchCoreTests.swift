@@ -126,6 +126,24 @@ final class NoteSearchCoreTests: XCTestCase {
         XCTAssertEqual(NotesDisk.backupBody("untitled:Untitled-1 {}"), "", "a header and nothing else")
     }
 
+    /// 2026-12-12: a preview showed "Inkafka: dead letter topic". The two letters were in the bench
+    /// document itself (its typing accepted a suggestion), not added here — this pins that a line
+    /// which STARTS with the match comes out of a backup, and is emphasised, exactly as written.
+    func testALineThatStartsWithTheMatchIsExactlyTheLine() throws {
+        let (dir, disk) = try bench()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let backup = dir.appendingPathComponent("hash")
+        try Data("untitled:Untitled-1 {\"typeId\":\"\"}\n=== idei pentru workshop\nadopția AI în echipe\nkafka: dead letter topic\n".utf8).write(to: backup)
+        try write([["uri": "untitled:Untitled-1", "label": "=== idei pentru workshop", "kind": "untitled", "backup": backup.path, "dirty": true]], to: disk)
+        let hit = try XCTUnwrap(disk.search(query: "kafka", limit: 5)?.results.first?.group.hits.first)
+        XCTAssertEqual(hit, NoteLine(line: 2, text: "kafka: dead letter topic"), "nothing of the header row, nothing before the word")
+        XCTAssertEqual(NotesSearch.emphasis(in: hit.text, words: ["kafka"]), [NSRange(location: 0, length: 5)], "the bold run starts at the first character")
+        XCTAssertEqual(NotesSearch.emphasis(in: "Kafka", words: ["kafka"]), [NSRange(location: 0, length: 5)], "…and may be the whole line")
+        // the header row itself is never searched: its uri and meta are not note text
+        XCTAssertEqual(disk.search(query: "typeId", limit: 5)?.results.count, 0)
+        XCTAssertEqual(disk.search(query: "Untitled-1", limit: 5)?.results.count, 0)
+    }
+
     func testSearchesSavedFilesBackupsAndInlineTextInTheTabsOrder() throws {
         let (dir, disk) = try bench()
         defer { try? FileManager.default.removeItem(at: dir) }
