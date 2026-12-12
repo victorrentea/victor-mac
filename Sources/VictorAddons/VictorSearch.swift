@@ -287,7 +287,10 @@ enum SearchMode: String, Equatable, CaseIterable {
     var appRows: Int { 4 }
     /// A category whose source is not built yet.
     var sourceReady: Bool { self != .mail }
-    var noteRows: Int { self == .notes ? 12 : 5 }
+    /// All: the first few lines, grouped. Notes: every matching note (it scrolls), links included.
+    var noteRows: Int? { self == .notes ? nil : 5 }
+    var noteGroups: Int { self == .notes ? 50 : 5 }
+    var noteLinks: Bool { self == .notes }
     var slideHits: Int { self == .slides ? 24 : 12 }
 }
 
@@ -328,6 +331,9 @@ struct SearchLayout: Equatable {
     static let width: CGFloat = 640
     static let fieldHeight: CGFloat = 56
     static let rowHeight: CGFloat = 56, rowInset: CGFloat = 10, pad: CGFloat = 11
+    /// The notes are a list of lines under note headings, like the VS Code box they mirror:
+    /// single-line rows, lower than Spotlight's 56 pt app rows.
+    static let noteHeadingHeight: CGFloat = 28, noteRowHeight: CGFloat = 32
     static let contentInset: CGFloat = 20
     static let columns = 3, gap: CGFloat = 12
     static let thumb = CGSize(width: 192, height: 108)
@@ -337,6 +343,9 @@ struct SearchLayout: Equatable {
     struct Header: Equatable { let tier: Int; let rect: CGRect }
 
     private(set) var appRows: [CGRect] = []
+    /// One heading per note that has matching lines (the extension's box groups them the same way)…
+    private(set) var noteHeadings: [CGRect] = []
+    /// …and under it its lines and links: the selectable rows, in display order across the groups.
     private(set) var noteRows: [CGRect] = []
     /// Between two sections that both exist: after the apps, after the notes.
     private(set) var dividers: [CGRect] = []
@@ -347,7 +356,9 @@ struct SearchLayout: Equatable {
     private(set) var note: CGRect?
     private(set) var height: CGFloat = 0
 
-    init(apps: Int, notes: Int = 0, slides: [SlideHit], note hasNote: Bool) {
+    /// `noteGroups`: how many rows each note's group has (its heading is added here).
+    init(apps: Int, noteGroups: [Int] = [], slides: [SlideHit], note hasNote: Bool) {
+        let notes = noteGroups.reduce(0, +)
         let slideSection = !slides.isEmpty || hasNote
         guard apps > 0 || notes > 0 || slideSection else { return }
         var y = Self.pad
@@ -368,7 +379,17 @@ struct SearchLayout: Equatable {
         }
         if notes > 0 {
             divide()
-            for _ in 0..<notes { noteRows.append(row()) }
+            for count in noteGroups where count > 0 {
+                noteHeadings.append(CGRect(x: Self.contentInset, y: y, width: Self.width - 2 * Self.contentInset,
+                                           height: Self.noteHeadingHeight))
+                y += Self.noteHeadingHeight
+                for _ in 0..<count {
+                    noteRows.append(CGRect(x: Self.rowInset, y: y, width: Self.width - 2 * Self.rowInset, height: Self.noteRowHeight))
+                    y += Self.noteRowHeight
+                }
+                y += 4
+            }
+            y -= 4
             sectionBefore = true
         }
         if slideSection {

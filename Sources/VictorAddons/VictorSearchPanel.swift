@@ -79,7 +79,7 @@ final class SearchResultsView: NSView {
     var onPick: (SearchSelection) -> Void = { _ in }
     let thumbnails = SlideThumbnails()
     private(set) var apps: [AppHit] = []
-    private(set) var notes: [NoteRow] = []
+    private(set) var notes = NoteSection()
     private var words: [String] = []
     private(set) var layout = SearchLayout(apps: 0, slides: [], note: false)
     private(set) var note: SlideNote?
@@ -104,14 +104,14 @@ final class SearchResultsView: NSView {
     var contentHeight: CGFloat { layout.height }
     var slides: [SlideHit] { layout.cells.map(\.hit) }
 
-    func show(apps: [AppHit], notes: [NoteRow] = [], words: [String] = [], slides: [SlideHit], note: SlideNote?,
+    func show(apps: [AppHit], notes: NoteSection = NoteSection(), words: [String] = [], slides: [SlideHit], note: SlideNote?,
               selection: SearchSelection?) {
         self.apps = apps
         self.notes = notes
         self.words = words
         self.note = note
         thumbnails.forgetMisses()
-        layout = SearchLayout(apps: apps.count, notes: notes.count, slides: slides, note: note != nil)
+        layout = SearchLayout(apps: apps.count, noteGroups: notes.shape, slides: slides, note: note != nil)
         self.selection = selection
         hovered = nil
         setFrameSize(NSSize(width: SearchLayout.width, height: layout.height))
@@ -183,6 +183,7 @@ final class SearchResultsView: NSView {
                                    width: rect.maxX - 12 - SpotlightLook.rowTextLeft, height: height),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
+        for (g, rect) in layout.noteHeadings.enumerated() where rect.intersects(dirtyRect) { draw(noteHeading: g, in: rect) }
         for (i, rect) in layout.noteRows.enumerated() where rect.intersects(dirtyRect) { draw(note: i, in: rect, dark: dark) }
         for divider in layout.dividers {
             SpotlightLook.hairline(dark).setFill()
@@ -199,35 +200,64 @@ final class SearchResultsView: NSView {
         }
     }
 
-    /// A note row, Spotlight's two-line shape: the matching line with the typed
-    /// words stronger, under it the note and line number; a note glyph where an
-    /// app has its icon — yellow for a session note, as in VS Code's own list.
-    private func draw(note i: Int, in rect: NSRect, dark: Bool) {
-        if selection == .note(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark) }
-        else if hovered == .note(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark, strength: 0.45) }
-        let hit = notes[i].hit
-        let tint: NSColor = hit.session == true ? .systemYellow : .secondaryLabelColor
-        if let glyph = NSImage(systemSymbolName: hit.saved == false ? "note.text.badge.plus" : "note.text", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 22, weight: .regular).applying(.init(paletteColors: [tint]))) {
-            let size = glyph.size
-            glyph.draw(in: NSRect(x: SpotlightLook.iconLeft + (SpotlightLook.iconSize - size.width) / 2, y: rect.midY - size.height / 2,
-                                  width: size.width, height: size.height),
+    /// A note's heading, as the VS Code box groups its results: a note glyph
+    /// (yellow for a session note, as in VS Code's own list), the note's name,
+    /// then, dimmer, its first line (when the name is a file name) and what kind it is.
+    private func draw(noteHeading g: Int, in rect: NSRect) {
+        guard g < notes.results.count else { return }
+        let group = notes.results[g].group
+        let tint: NSColor = group.session == true ? .systemYellow : .secondaryLabelColor
+        var x = rect.minX
+        if let glyph = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .medium).applying(.init(paletteColors: [tint]))) {
+            glyph.draw(in: NSRect(x: x, y: rect.midY - glyph.size.height / 2 + 2, width: glyph.size.width, height: glyph.size.height),
                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            x += glyph.size.width + 7
         }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
-        let width = rect.maxX - 12 - SpotlightLook.rowTextLeft
-        let title = NSMutableAttributedString(string: hit.text, attributes: [
-            .font: SpotlightLook.rowFont, .foregroundColor: SpotlightLook.ink(dark), .paragraphStyle: style])
-        for range in NotesSearch.emphasis(in: hit.text, words: words) {
-            title.addAttribute(.font, value: NSFont.systemFont(ofSize: 17, weight: .bold), range: range)
+        let text = NSMutableAttributedString(string: group.note, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+        var tail: [String] = []
+        if let first = group.first, !first.isEmpty, first != group.note { tail.append(first) }
+        if !group.marks.isEmpty { tail.append(group.marks) }
+        if !tail.isEmpty {
+            text.append(NSAttributedString(string: "  " + tail.joined(separator: " · "), attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: style]))
         }
-        title.draw(with: NSRect(x: SpotlightLook.rowTextLeft, y: rect.minY + 8, width: width, height: 22),
-                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        NSAttributedString(string: hit.subtitle, attributes: [
-            .font: SpotlightLook.smallFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
-            .draw(with: NSRect(x: SpotlightLook.rowTextLeft, y: rect.minY + 30, width: width, height: 20),
+        text.draw(with: NSRect(x: x, y: rect.midY - 6, width: rect.maxX - x, height: 18),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    /// A row under a note's heading: a matching line, the typed words stronger,
+    /// its line number at the right — or one of the note's links, `• https://…`.
+    private func draw(note i: Int, in rect: NSRect, dark: Bool) {
+        guard i < notes.items.count else { return }
+        if selection == .note(i) { fillPlate(rect, radius: 12, dark: dark) }
+        else if hovered == .note(i) { fillPlate(rect, radius: 12, dark: dark, strength: 0.45) }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let left: CGFloat = 40, font = NSFont.systemFont(ofSize: 15)
+        switch notes.items[i] {
+        case .line(let g, let h):
+            let hit = notes.results[g].group.hits[h]
+            let number = NSAttributedString(string: "\(hit.line + 1)", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
+            let numberWidth = ceil(number.size().width)
+            number.draw(at: NSPoint(x: rect.maxX - 14 - numberWidth, y: rect.midY - number.size().height / 2))
+            let title = NSMutableAttributedString(string: hit.text, attributes: [
+                .font: font, .foregroundColor: SpotlightLook.ink(dark), .paragraphStyle: style])
+            for range in NotesSearch.emphasis(in: hit.text, words: words) {
+                title.addAttribute(.font, value: NSFont.systemFont(ofSize: 15, weight: .bold), range: range)
+            }
+            title.draw(with: NSRect(x: left, y: rect.midY - 10, width: rect.maxX - 26 - numberWidth - left, height: 20),
+                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        case .link(let g, let u):
+            let url = notes.results[g].group.urls?[u] ?? ""
+            NSAttributedString(string: "• " + url, attributes: [.font: font, .foregroundColor: NSColor.linkColor, .paragraphStyle: style])
+                .draw(with: NSRect(x: left, y: rect.midY - 10, width: rect.maxX - 14 - left, height: 20),
+                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
     }
 
     static func color(_ tier: Int) -> NSColor { tier == 3 ? .systemGreen : tier == 2 ? .systemOrange : .systemGray }
@@ -391,7 +421,11 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var appHits: [AppHit] = []
     private var slideHits: [SlideHit] = []
     private var slideNote: SlideNote?
-    private var noteRows: [NoteRow] = []
+    private var noteResults: [NoteResult] = []
+    private var noteSource = "none"        // live | disk | none: where the notes shown came from
+    private var noteMillis = 0              // how long the last notes answer took
+    /// A link row of a note → the browser (the app delegate sends it to Victor's Chrome).
+    var onOpenLink: (String) -> Void = { if let url = URL(string: $0) { NSWorkspace.shared.open(url) } }
     private var noteWords: [String] = []
     private var notesPending = false
     private(set) var mode: SearchMode = .all
@@ -572,7 +606,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     var stateJSON: String {
         let f = panel.frame
         return "{\"open\":\(isOpen),\"key\":\(hasKeyboard),\"mode\":\"\(mode.rawValue)\",\"apps\":\(appHits.count),"
-            + "\"notes\":\(noteRows.count),\"slides\":\(slideHits.count),"
+            + "\"notes\":\(results.notes.items.count),\"noteGroups\":\(results.notes.results.count),\"notesFrom\":\"\(noteSource)\",\"notesMs\":\(noteMillis),\"slides\":\(slideHits.count),"
             + "\"frame\":[\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))]}"
     }
 
@@ -626,7 +660,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         request?.cancel(); request = nil
         debounce?.cancel(); debounce = nil
         appHits = []; slideHits = []; slideNote = nil; userMoved = false
-        noteRows = []; noteWords = []; notesPending = false
+        noteResults = []; noteWords = []; notesPending = false; noteSource = "none"
         results.show(apps: [], slides: [], note: nil, selection: nil)
         topIcon.isHidden = true
     }
@@ -654,14 +688,19 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
                 if let error { overlayError("🔍 Victor Search: \(app.name) did not open: \(error.localizedDescription)") }
             }
         case .note(let i):
-            guard i < results.notes.count else { return }
-            let row = results.notes[i]
-            close(why: "note \(row.hit.note):\(row.hit.line + 1)")
-            NotesSearch.reveal(row) { ok, message in
-                if ok { overlayInfo("🔍 Victor Search: note revealed — \(message)") }
-                else { overlayError("🔍 Victor Search: note not revealed — \(message)") }
-                // The extension raises its window; this brings that VS Code in front of the other apps.
-                if ok, let pid = row.app { NSRunningApplication(processIdentifier: pid)?.activate() }
+            guard i < results.notes.items.count else { return }
+            switch results.notes.items[i] {
+            case .line(let g, let h):
+                let result = results.notes.results[g], line = result.group.hits[h].line
+                close(why: "note \(result.group.note):\(line + 1)")
+                NotesOpener.reveal(result, line: line) { ok, message in
+                    if ok { overlayInfo("🔍 Victor Search: note revealed — \(message)") }
+                    else { overlayError("🔍 Victor Search: note not revealed — \(message)") }
+                }
+            case .link(let g, let u):
+                guard let url = results.notes.results[g].group.urls?[u] else { return }
+                close(why: "link of \(results.notes.results[g].group.note)")
+                onOpenLink(url)
             }
         case .slide(let i):
             guard i < results.slides.count else { return }
@@ -685,7 +724,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         mode = next
         overlayInfo("🔍 Victor Search: mode \(next.rawValue) (\(source))")
         showMode()
-        slideHits = []; noteRows = []
+        slideHits = []; noteResults = []
         search()   // also with an empty field: Mail's "not set up yet" line shows at once
     }
 
@@ -720,10 +759,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// Draws what there is now. The selection stays on what he moved it to, if
     /// that is still there; otherwise it is the default one.
     private func refresh() {
-        let previous: (app: String?, note: NoteHit?, slide: SlideHit?) = {
+        let previous: (app: String?, note: String?, slide: SlideHit?) = {
             switch results.selection {
             case .app(let i)?: return (i < results.apps.count ? results.apps[i].app.path : nil, nil, nil)
-            case .note(let i)?: return (nil, i < results.notes.count ? results.notes[i].hit : nil, nil)
+            case .note(let i)?: return (nil, i < results.notes.items.count ? results.notes.identity(of: results.notes.items[i]) : nil, nil)
             case .slide(let i)?: return (nil, nil, i < results.slides.count ? results.slides[i] : nil)
             case nil: return (nil, nil, nil)
             }
@@ -732,14 +771,15 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         var note = forcedNote ?? slideNote
         if !mode.sourceReady, let category = mode.category {
             note = .notSetUp(category.title)
-        } else if note == nil, appHits.isEmpty, noteRows.isEmpty, slideHits.isEmpty, !typed.isEmpty {
+        } else if note == nil, appHits.isEmpty, noteResults.isEmpty, slideHits.isEmpty, !typed.isEmpty {
             note = pending ? .searching : .noMatch(typed)
         }
-        results.show(apps: appHits, notes: noteRows, words: noteWords, slides: slideHits, note: note, selection: nil)
-        var selection = SearchLayout.defaultSelection(apps: appHits, notes: noteRows.count, slides: results.slides.count)
+        let section = NoteSection.make(noteResults, maxRows: mode.noteRows, links: mode.noteLinks)
+        results.show(apps: appHits, notes: section, words: noteWords, slides: slideHits, note: note, selection: nil)
+        var selection = SearchLayout.defaultSelection(apps: appHits, notes: section.items.count, slides: results.slides.count)
         if userMoved {
             if let path = previous.app, let i = appHits.firstIndex(where: { $0.app.path == path }) { selection = .app(i) }
-            else if let hit = previous.note, let i = noteRows.firstIndex(where: { $0.hit.uri == hit.uri && $0.hit.line == hit.line }) {
+            else if let id = previous.note, let i = section.items.firstIndex(where: { section.identity(of: $0) == id }) {
                 selection = .note(i)
             } else if let slide = previous.slide, let i = results.slides.firstIndex(where: { $0.path == slide.path && $0.slide == slide.slide }) {
                 selection = .slide(i)
@@ -774,7 +814,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         appHits = mode == .all ? AppRanker.rank(query: typed, apps: Self.apps, usage: usage, limit: mode.appRows) : []   // apps live in All only
         let wantSlides = mode.shows(.slides) && !slidesOff, wantNotes = mode.shows(.notes) && !notesOff
         if !wantSlides { slideHits = [] }
-        if !wantNotes { noteRows = [] }
+        if !wantNotes { noteResults = [] }
         if wantSlides || wantNotes, let query = SlideSearch.query(typed: field.stringValue) {
             let mine = generation
             let work = DispatchWorkItem { [weak self] in
@@ -786,20 +826,23 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             debounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + SlideSearch.debounce, execute: work)
         } else {
-            slideHits = []; noteRows = []
+            slideHits = []; noteResults = []
         }
         refresh()
     }
 
-    /// The notes of the VS Code notes window. No VS Code, no notes window, an
-    /// extension from before the route: no rows, and no notes section at all.
+    /// The notes: from the VS Code notes window when it answers, else from the
+    /// disk (VS Code closed). Neither: no rows, and no notes section at all.
     private func fetchNotes(_ query: String, _ mine: Int) {
         notesPending = true
-        NotesSearch.search(query: query, limit: mode.noteRows) { [weak self] rows, words in
+        let asked = Date()
+        NotesSearch.search(query: query, limit: mode.noteGroups) { [weak self] found, words, source in
             guard let self, mine == self.generation else { return }
+            self.noteMillis = Int(Date().timeIntervalSince(asked) * 1000)
             self.notesPending = false
-            self.noteRows = rows
+            self.noteResults = found
             self.noteWords = words
+            self.noteSource = source
             self.refresh()
         }
     }

@@ -371,8 +371,9 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertTrue(SearchMode.notes.shows(.notes))
         XCTAssertFalse(SearchMode.notes.shows(.slides) || SearchMode.slides.shows(.notes))
         XCTAssertFalse(SearchMode.mail.shows(.notes) || SearchMode.mail.shows(.slides))
-        XCTAssertEqual(SearchMode.all.noteRows, 5)
-        XCTAssertEqual(SearchMode.notes.noteRows, 12)
+        XCTAssertEqual(SearchMode.all.noteRows, 5, "All: the first few lines")
+        XCTAssertNil(SearchMode.notes.noteRows, "⌘2: every matching note, it scrolls")
+        XCTAssertTrue(SearchMode.notes.noteLinks && !SearchMode.all.noteLinks)
         XCTAssertGreaterThan(SearchMode.slides.slideHits, SearchMode.all.slideHits)
     }
 
@@ -386,25 +387,33 @@ final class VictorSearchTests: XCTestCase {
     // MARK: Three sections
 
     func testSectionsInOrderAppsNotesSlidesWithADividerBetweenTwoThatExist() {
-        let all = SearchLayout(apps: 1, notes: 2, slides: [slide(1)], note: false)
+        // one note with two lines, another with one
+        let all = SearchLayout(apps: 1, noteGroups: [2, 1], slides: [slide(1)], note: false)
         XCTAssertEqual(all.dividers.count, 2)
+        XCTAssertEqual(all.noteHeadings.count, 2)
+        XCTAssertEqual(all.noteRows.count, 3)
         XCTAssertLessThan(all.appRows[0].maxY, all.dividers[0].minY)
-        XCTAssertLessThan(all.dividers[0].maxY, all.noteRows[0].minY)
-        XCTAssertEqual(all.noteRows[1].minY, all.noteRows[0].maxY, "rows touch, like Spotlight's")
-        XCTAssertLessThan(all.noteRows[1].maxY, all.dividers[1].minY)
+        XCTAssertLessThan(all.dividers[0].maxY, all.noteHeadings[0].minY)
+        XCTAssertEqual(all.noteRows[0].minY, all.noteHeadings[0].maxY, "a note's lines sit right under its heading")
+        XCTAssertEqual(all.noteRows[1].minY, all.noteRows[0].maxY)
+        XCTAssertGreaterThan(all.noteHeadings[1].minY, all.noteRows[1].maxY, "the next note's heading after a little air")
+        XCTAssertEqual(all.noteRows[2].minY, all.noteHeadings[1].maxY)
+        XCTAssertLessThan(all.noteRows[2].maxY, all.dividers[1].minY)
         XCTAssertLessThan(all.dividers[1].maxY, all.headers[0].rect.minY)
-        XCTAssertEqual(all.noteRows[0].size, CGSize(width: 620, height: 56))
+        XCTAssertEqual(all.noteRows[0].size, CGSize(width: 620, height: SearchLayout.noteRowHeight))
+        XCTAssertLessThan(SearchLayout.noteRowHeight, SearchLayout.rowHeight, "a list of lines, not Spotlight's tall rows")
 
-        XCTAssertEqual(SearchLayout(apps: 0, notes: 2, slides: [slide(1)], note: false).dividers.count, 1)
-        XCTAssertEqual(SearchLayout(apps: 1, notes: 2, slides: [], note: false).dividers.count, 1)
-        XCTAssertTrue(SearchLayout(apps: 0, notes: 3, slides: [], note: false).dividers.isEmpty, "notes alone: no divider")
-        XCTAssertEqual(SearchLayout(apps: 0, notes: 3, slides: [], note: false).noteRows[0].minY, SearchLayout.pad,
-                       "…and they start right under the field")
-        XCTAssertEqual(SearchLayout(apps: 0, notes: 12, slides: [], note: false).height, 2 * SearchLayout.pad + 12 * 56)
+        XCTAssertEqual(SearchLayout(apps: 0, noteGroups: [2], slides: [slide(1)], note: false).dividers.count, 1)
+        XCTAssertEqual(SearchLayout(apps: 1, noteGroups: [2], slides: [], note: false).dividers.count, 1)
+        let alone = SearchLayout(apps: 0, noteGroups: [3], slides: [], note: false)
+        XCTAssertTrue(alone.dividers.isEmpty, "notes alone: no divider")
+        XCTAssertEqual(alone.noteHeadings[0].minY, SearchLayout.pad, "…and they start right under the field")
+        XCTAssertEqual(alone.height, 2 * SearchLayout.pad + SearchLayout.noteHeadingHeight + 3 * SearchLayout.noteRowHeight)
+        XCTAssertTrue(SearchLayout(apps: 0, noteGroups: [0], slides: [], note: false).noteHeadings.isEmpty, "no rows: no heading")
     }
 
     func testArrowsWalkAppsThenNotesThenTheGrid() {
-        let layout = SearchLayout(apps: 1, notes: 2, slides: (1...4).map { slide($0) }, note: false)
+        let layout = SearchLayout(apps: 1, noteGroups: [1, 1], slides: (1...4).map { slide($0) }, note: false)
         XCTAssertEqual(layout.move(from: .app(0), dx: 0, dy: 1), .note(0))
         XCTAssertEqual(layout.move(from: .note(0), dx: 0, dy: 1), .note(1))
         XCTAssertEqual(layout.move(from: .note(1), dx: 0, dy: 1), .slide(0))
@@ -412,7 +421,7 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertEqual(layout.move(from: .note(0), dx: 0, dy: -1), .app(0))
         XCTAssertNil(layout.move(from: .note(0), dx: 1, dy: 0), "on a note row ←/→ stay with the text")
         XCTAssertEqual(layout.move(from: .slide(1), dx: 0, dy: 1), .slide(3))
-        let notesOnly = SearchLayout(apps: 0, notes: 2, slides: [], note: false)
+        let notesOnly = SearchLayout(apps: 0, noteGroups: [2], slides: [], note: false)
         XCTAssertEqual(notesOnly.move(from: .note(1), dx: 0, dy: 1), .note(1))
         XCTAssertEqual(notesOnly.move(from: .note(0), dx: 0, dy: -1), .note(0))
         XCTAssertEqual(layout.hit(at: CGPoint(x: 300, y: layout.noteRows[1].midY)), .note(1))
@@ -429,26 +438,38 @@ final class VictorSearchTests: XCTestCase {
 
     // MARK: Notes
 
+    private func group(_ uri: String, lines: [Int], urls: [String] = []) -> NoteGroup {
+        NoteGroup(note: uri, uri: uri, hits: lines.map { NoteLine(line: $0, text: "line \($0)") }, urls: urls)
+    }
+    private func result(_ uri: String, lines: [Int], urls: [String] = [], port: Int = 1) -> NoteResult {
+        NoteResult(group: group(uri, lines: lines, urls: urls), source: .live(port: port, token: "t", app: 9))
+    }
+
     func testDecodesTheNotesWindowsAnswer() throws {
         let json = #"""
-        {"ok":true,"notes":true,"count":150,"words":["kafka"],"rows":[
-          {"note":"=== idei pentru workshop","uri":"untitled:Untitled-130","line":2,"text":"kafka: dead letter topic","saved":false,"session":false,"modified":1797084188394,"open":true},
-          {"note":"notes.txt","uri":"file:///d/%23%23%23sesiuni/2026-12-10/notes.txt","line":41,"text":"- Kafka streams la client","saved":true,"session":true,"modified":null,"open":false}]}
+        {"ok":true,"notes":true,"count":150,"words":["kafka"],"groups":[
+          {"note":"=== idei pentru workshop","uri":"untitled:Untitled-130","saved":false,"session":false,"modified":1797084188394,"open":true,
+           "first":"=== idei pentru workshop","hits":[{"line":2,"text":"kafka: dead letter topic"},{"line":7,"text":"kafka streams"}],"urls":["https://kafka.apache.org"]},
+          {"note":"notes.txt","uri":"file:///d/%23%23%23sesiuni/2026-12-10/notes.txt","saved":true,"session":true,"modified":null,"open":false,
+           "first":"agenda","hits":[{"line":41,"text":"- Kafka streams la client"}],"urls":[]}]}
         """#
         let answer = try XCTUnwrap(NotesSearch.decode(Data(json.utf8), status: 200))
         XCTAssertEqual(answer.words, ["kafka"])
-        XCTAssertEqual(answer.rows.map(\.line), [2, 41])
-        XCTAssertEqual(answer.rows[0].subtitle, "=== idei pentru workshop:3 · unsaved")
-        XCTAssertEqual(answer.rows[1].subtitle, "notes.txt:42 · session · recent")
-        XCTAssertNil(answer.rows[1].modified)
+        XCTAssertEqual(answer.groups.map { $0.hits.map(\.line) }, [[2, 7], [41]])
+        XCTAssertEqual(answer.groups[0].urls, ["https://kafka.apache.org"])
+        XCTAssertEqual(answer.groups[0].marks, "unsaved")
+        XCTAssertEqual(answer.groups[1].marks, "session · recent")
+        XCTAssertEqual(answer.groups[1].first, "agenda")
     }
 
     func testAWindowWithoutNotesAnOldExtensionOrNoAnswerOffersNothing() {
-        XCTAssertNil(NotesSearch.decode(Data(#"{"ok":true,"notes":false,"rows":[]}"#.utf8), status: 200), "a project window")
+        XCTAssertNil(NotesSearch.decode(Data(#"{"ok":true,"notes":false,"groups":[]}"#.utf8), status: 200), "a project window")
         XCTAssertNil(NotesSearch.decode(Data(#"{"ok":false,"error":"not found"}"#.utf8), status: 404), "an extension from before the route")
+        let flat = #"{"ok":true,"notes":true,"words":["k"],"rows":[{"note":"a","uri":"u:1","line":3,"text":"k one"},{"note":"b","uri":"u:2","line":0,"text":"k"},{"note":"a","uri":"u:1","line":9,"text":"k two"}]}"#
+        XCTAssertEqual(NotesSearch.decode(Data(flat.utf8), status: 200)?.groups.map { [$0.uri] + $0.hits.map { String($0.line) } }, [["u:1", "3", "9"], ["u:2", "0"]],
+                       "a window not reloaded since 0.0.272 answers flat rows: still shown, grouped")
         XCTAssertNil(NotesSearch.decode(nil, status: nil), "VS Code gone, a stale registry file")
-        XCTAssertNil(NotesSearch.decode(Data("oops".utf8), status: 200))
-        XCTAssertEqual(NotesSearch.decode(Data(#"{"ok":true,"notes":true,"rows":[]}"#.utf8), status: 200)?.rows, [])
+        XCTAssertEqual(NotesSearch.decode(Data(#"{"ok":true,"notes":true,"groups":[]}"#.utf8), status: 200)?.groups, [])
     }
 
     func testWindowsComeFromTheRegistryTheExtensionHostsPublish() throws {
@@ -460,17 +481,36 @@ final class VictorSearchTests: XCTestCase {
         try Data("broken".utf8).write(to: dir.appendingPathComponent("vscode-9.json"))
         try Data(#"{"port":1,"token":"x"}"#.utf8).write(to: dir.appendingPathComponent("idea-4.json"))
         XCTAssertEqual(NotesSearch.windows(in: dir), [.init(port: 57679, token: "aa", app: 2), .init(port: 57728, token: "bb", app: 2)])
-        XCTAssertEqual(NotesSearch.windows(in: dir.appendingPathComponent("missing")), [], "VS Code never ran: no notes, no error")
+        XCTAssertEqual(NotesSearch.windows(in: dir.appendingPathComponent("missing")), [], "VS Code never ran: no live notes, no error")
     }
 
-    func testRowsOfSeveralNotesWindowsAreDealtInTurnAndCut() {
-        func row(_ n: Int, port: Int) -> NoteRow {
-            NoteRow(hit: NoteHit(note: "n", uri: "untitled:Untitled-\(n)", line: n, text: "t"), port: port, token: "t")
-        }
-        let merged = NotesSearch.merge([[row(1, port: 1), row(2, port: 1), row(3, port: 1)], [], [row(10, port: 2)]], limit: 3)
-        XCTAssertEqual(merged.map(\.hit.line), [1, 10, 2])
-        XCTAssertEqual(merged.map(\.port), [1, 2, 1], "each row remembers the window it must be revealed in")
+    func testNotesOfSeveralWindowsAreDealtInTurnAndCut() {
+        let merged = NotesSearch.merge([[result("a", lines: [1], port: 1), result("b", lines: [2], port: 1), result("c", lines: [3], port: 1)],
+                                        [], [result("z", lines: [10], port: 2)]], limit: 3)
+        XCTAssertEqual(merged.map(\.group.uri), ["a", "z", "b"])
+        XCTAssertEqual(merged.map(\.source), [.live(port: 1, token: "t", app: 9), .live(port: 2, token: "t", app: 9), .live(port: 1, token: "t", app: 9)],
+                       "each note remembers the window it must be revealed in")
         XCTAssertEqual(NotesSearch.merge([], limit: 5), [])
+    }
+
+    func testInAllTheFirstFiveLinesGroupedWithoutLinks() {
+        let found = [result("a", lines: [3, 0, 2], urls: ["https://x"]), result("b", lines: [5, 6, 7]), result("c", lines: [1])]
+        let compact = NoteSection.make(found, maxRows: 5, links: false)
+        XCTAssertEqual(compact.shape, [3, 2], "the third note has no room: no heading for it either")
+        XCTAssertEqual(compact.results.map(\.group.uri), ["a", "b"])
+        XCTAssertEqual(compact.items, [.line(group: 0, hit: 0), .line(group: 0, hit: 1), .line(group: 0, hit: 2),
+                                       .line(group: 1, hit: 0), .line(group: 1, hit: 1)])
+    }
+
+    func testInTheNotesCategoryEveryGroupWholeWithItsLinks() {
+        let found = [result("a", lines: [3, 0], urls: ["https://x", "https://y"]), result("b", lines: [5])]
+        let full = NoteSection.make(found, maxRows: nil, links: true)
+        XCTAssertEqual(full.shape, [4, 1])
+        XCTAssertEqual(full.items, [.line(group: 0, hit: 0), .line(group: 0, hit: 1), .link(group: 0, url: 0), .link(group: 0, url: 1),
+                                    .line(group: 1, hit: 0)])
+        XCTAssertEqual(full.identity(of: full.items[0]), "a#3")
+        XCTAssertEqual(full.identity(of: full.items[2]), "a@https://x")
+        XCTAssertEqual(NoteSection.make([], maxRows: 5, links: false), NoteSection())
     }
 
     func testTheTypedWordsAreFoundInTheLineAccentsAndCaseIgnored() {
@@ -484,6 +524,20 @@ final class VictorSearchTests: XCTestCase {
     func testNoteSearchURLCarriesTheQueryAndTheLimit() {
         XCTAssertEqual(NotesSearch.searchURL(port: 57728, query: "c++ și kafka", limit: 12)?.absoluteString,
                        "http://127.0.0.1:57728/note-search?q=c%2B%2B%20%C8%99i%20kafka&k=12")
+    }
+
+    func testWhenVSCodeWillNotComeUpASavedNoteIsOpenedAtItsLineAnUntitledOneCannot() {
+        XCTAssertEqual(NotesOpener.fallback(path: "/Users/v/My Drive/###sesiuni/2026-12-10/notes.txt", line: 41),
+                       .openFile(URL(string: "vscode://file/Users/v/My%20Drive/%23%23%23sesiuni/2026-12-10/notes.txt:42")!))
+        XCTAssertEqual(NotesOpener.fallback(path: nil, line: 3), .giveUp, "an untitled tab lives only in VS Code")
+    }
+
+    func testBenchRoutePointsTheNotesSourceAtScratchPathsOnly() {
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/notes-source?registry=/tmp/r&manifest=/tmp/m.json&launch=0"),
+                       .testVictorSearchNotesSource(registry: "/tmp/r", manifest: "/tmp/m.json", launch: false))
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/notes-source"),
+                       .testVictorSearchNotesSource(registry: nil, manifest: nil, launch: true), "no arguments: back to his own")
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/notes-source?manifest=/Users/x/.zshrc"), .unknown)
     }
 
     // MARK: The HTTP hooks

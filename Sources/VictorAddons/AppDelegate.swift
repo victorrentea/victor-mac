@@ -143,6 +143,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🔍 ⌘⌃3 Victor Search (`docs/victor-search.md`). Main thread only.
     private lazy var victorSearchPanel: VictorSearchPanel = {
         let panel = VictorSearchPanel()
+        // A note's link row: his own Chrome profile, on the screen he is looking at (as the ⌘⌃ openers).
+        panel.onOpenLink = { [weak self] url in self?.openUrlInChrome(url, target: .screenUnderMouse) }
         panel.onPickSlide = { hit in
             SlideNavigator.goTo(path: hit.path, slide: hit.slide) { ok, message in
                 if ok { overlayInfo("🔍 Victor Search: \(message)") } else { overlayError("🔍 Victor Search: \(message)") }
@@ -1723,6 +1725,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestVictorSearchRender = { query, dark, state, mode, out in
             VictorSearchPanel.render(query: query, dark: dark, state: state, mode: mode, out: out)
             return "{\"ok\":true,\"pending\":true,\"out\":\"\(out)\"}"
+        }
+        // 🔍 The notes source pointed at a bench VS Code (its registry copy and manifest), or back.
+        tabletServer?.onTestVictorSearchNotesSource = { registry, manifest, launch in
+            NotesSearch.registryOverride = registry.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            NotesDisk.shared.manifestURL = manifest.map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".walkie-talkie/notes-manifest.json")
+            NotesOpener.launches = launch
+            overlayInfo("🔍 Victor Search: notes source → registry \(registry ?? "(his)"), manifest \(manifest ?? "(his)"), launch \(launch)")
+            return "{\"ok\":true,\"registry\":\"\(NotesSearch.registryFolder.path)\",\"manifest\":\"\(NotesDisk.shared.manifestURL.path)\",\"launch\":\(launch)}"
         }
         tabletServer?.onTestVictorSearchShow = { [weak self] x, top, query in
             guard let self else { return "{\"ok\":false,\"reason\":\"app-gone\"}" }

@@ -48,6 +48,9 @@ case testTerminalFont
         case victorSearch(SlideSearch.Action, button: Bool, query: String? = nil, mode: SearchMode? = nil)
         /// 🔍 The panel drawn off screen into a PNG (query, dark, state, out).
         case testVictorSearchRender(query: String, dark: Bool, state: String?, mode: SearchMode = .all, out: String)
+        /// 🔍 Point the notes source at a bench: another registry folder and manifest (scratch
+        /// paths), no real VS Code launch. No arguments: back to Victor's own.
+        case testVictorSearchNotesSource(registry: String?, manifest: String?, launch: Bool)
         /// 🔍 The real panel at a fixed spot of the primary screen, with text typed.
         case testVictorSearchShow(x: Double, top: Double, query: String)
         /// 🔍 Open a deck (a copy in a scratch dir) at a slide, as a pick does.
@@ -525,6 +528,8 @@ case testTerminalFont
     var onVictorSearch: ((SlideSearch.Action, Bool, String?, SearchMode?) -> String)?
     /// 🔍 Render the panel off screen (query, dark, state, out); returns JSON.
     var onTestVictorSearchRender: ((String, Bool, String?, SearchMode, String) -> String)?
+    /// 🔍 Redirect (or restore) where notes are searched and revealed; returns JSON.
+    var onTestVictorSearchNotesSource: ((String?, String?, Bool) -> String)?
     /// 🔍 Open the real panel at (x, top) of the primary screen with that text; returns its state.
     var onTestVictorSearchShow: ((Double, Double, String) -> String)?
     /// 🔍 Open the deck at that slide (path, slide); the outcome goes to the log.
@@ -701,6 +706,9 @@ case testTerminalFont
             case .testVictorSearchRender(let query, let dark, let state, let mode, let out):
                 contentType = "application/json"
                 body = self.onTestVictorSearchRender?(query, dark, state, mode, out) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testVictorSearchNotesSource(let registry, let manifest, let launch):
+                contentType = "application/json"
+                body = self.onTestVictorSearchNotesSource?(registry, manifest, launch) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
             case .testVictorSearchShow(let x, let top, let query):
                 contentType = "application/json"
                 body = self.onTestVictorSearchShow?(x, top, query) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
@@ -1252,6 +1260,13 @@ case testTerminalFont
                                            state: queryItems.first(where: { $0.name == "state" })?.value,
                                            mode: queryItems.first(where: { $0.name == "mode" })?.value.flatMap(SearchMode.init(rawValue:)) ?? .all,
                                            out: out)
+        case "/test/victor-search/notes-source":
+            let registryAsked = queryItems.first(where: { $0.name == "registry" })?.value
+            let manifestAsked = queryItems.first(where: { $0.name == "manifest" })?.value
+            let registry = HttpAccessPolicy.scratchPath(registryAsked), manifest = HttpAccessPolicy.scratchPath(manifestAsked)
+            if (registryAsked != nil && registry == nil) || (manifestAsked != nil && manifest == nil) { return .unknown }
+            return .testVictorSearchNotesSource(registry: registry, manifest: manifest,
+                                                launch: !queryItems.contains { $0.name == "launch" && $0.value == "0" })
         case "/test/victor-search/show":
             guard let x = queryItems.first(where: { $0.name == "x" })?.value.flatMap(Double.init),
                   let top = queryItems.first(where: { $0.name == "top" })?.value.flatMap(Double.init) else { return .unknown }
