@@ -71,7 +71,7 @@ final class ChromeTabSwitcherOverlay {
         }
     }
 
-    /// The ✕ in a cell's corner, there only while the pointer is over the cell:
+    /// The ✕ on the picture's top-right corner, there only while the pointer is over the cell:
     /// closes that tab without leaving the strip.
     private final class CloseButton: NSView {
         var onClick: (() -> Void)?
@@ -123,8 +123,10 @@ final class ChromeTabSwitcherOverlay {
             label.maximumNumberOfLines = 1
             label.frame = NSRect(x: inset + 38, y: 7, width: frame.width - inset * 2 - 38, height: 28)
             addSubview(thumb); addSubview(favicon); addSubview(label)
-            // Top-left, where macOS puts a close button.
-            close.frame = NSRect(x: inset + 6, y: frame.height - inset - 6 - 28, width: 28, height: 28)
+            // On the picture's top-right corner, riding 6 pt over its edge
+            // (Victor, 2026-12-12: *"x-ul din dreapta sus, pe colț thumbnail și
+            // puțin mai mare"* — it was 28 pt, inside the top-left).
+            close.frame = NSRect(x: frame.width - 36 - 2, y: frame.height - 36 - 2, width: 36, height: 36)
             close.isHidden = true
             close.onClick = { [weak self] in if let self { self.onClose?(self.index) } }
             addSubview(close)
