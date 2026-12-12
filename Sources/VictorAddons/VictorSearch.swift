@@ -247,9 +247,10 @@ enum AppRanker {
 
 // MARK: - One panel, several sources
 
-/// What the panel searches. `all` — the default at every open, and where apps
-/// are launched from: apps need no category — shows every source in sections;
-/// a category (⌘-digit while the panel is key) shows that one alone, with more room.
+/// What the panel searches. `all` — the default at every open — is **apps and
+/// slides** only: mail and notes are never asked or shown there, each has its
+/// own mode (⌘-digit while the panel is key, or a click on its badge), with
+/// the panel to itself.
 enum SearchMode: String, Equatable, CaseIterable {
     case all, mail, notes, slides
 
@@ -257,15 +258,17 @@ enum SearchMode: String, Equatable, CaseIterable {
         let digit: Int
         let mode: SearchMode
         let title: String
-        let symbol: String   // SF Symbol shown in the field instead of the magnifier
+        let symbol: String   // SF Symbol: in the field for a mode without a badge, and a badge's fallback icon
+        /// A badge at the field's right end, always visible (Gmail ⌘1, VS Code ⌘2).
+        var badge = false
     }
 
     /// ⌘1…⌘3. Adding a category is one line here (plus its case above). **Mail
     /// has its key and its indicator but no source yet** (`sourceReady`): the
     /// panel says so in one quiet line.
     static let categories: [Category] = [
-        Category(digit: 1, mode: .mail, title: "Mail", symbol: "envelope"),
-        Category(digit: 2, mode: .notes, title: "Notes", symbol: "note.text"),
+        Category(digit: 1, mode: .mail, title: "Mail", symbol: "envelope.fill", badge: true),
+        Category(digit: 2, mode: .notes, title: "Notes", symbol: "note.text", badge: true),
         Category(digit: 3, mode: .slides, title: "Slides", symbol: "rectangle.on.rectangle"),
     ]
 
@@ -280,17 +283,25 @@ enum SearchMode: String, Equatable, CaseIterable {
         return hit.mode == self ? .all : hit.mode
     }
 
-    func shows(_ source: SearchMode) -> Bool { self == .all || self == source }
+    /// Which sources a mode asks and shows: the default → apps and slides; a
+    /// category → itself alone.
+    var sources: Set<SearchMode> { self == .all ? [.all, .slides] : [self] }
+
+    /// `.all` as a source stands for the apps (they have no mode of their own).
+    func shows(_ source: SearchMode) -> Bool { sources.contains(source) }
+
+    /// The badges of the field, left to right.
+    static var badges: [Category] { categories.filter(\.badge) }
 
     /// How many results a source gets: a few in All, where it shares the panel;
     /// more when it has the panel to itself.
     var appRows: Int { 4 }
     /// A category whose source is not built yet.
     var sourceReady: Bool { self != .mail }
-    /// All: the first few lines, grouped. Notes: every matching note (it scrolls), links included.
-    var noteRows: Int? { self == .notes ? nil : 5 }
-    var noteGroups: Int { self == .notes ? 50 : 5 }
-    var noteLinks: Bool { self == .notes }
+    /// Notes have the panel to themselves: every matching note, grouped, links included (it scrolls).
+    var noteRows: Int? { nil }
+    var noteGroups: Int { 50 }
+    var noteLinks: Bool { true }
     var slideHits: Int { self == .slides ? 24 : 12 }
 }
 

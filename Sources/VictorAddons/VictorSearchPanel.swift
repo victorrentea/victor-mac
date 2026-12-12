@@ -338,6 +338,99 @@ final class SearchResultsView: NSView {
     }
 }
 
+/// A badge at the right end of the search field: a source's own icon and its
+/// key (Gmail ⌘1, VS Code ⌘2). Always visible — dim, like Spotlight's hint
+/// chips — and lit in the accent colour while its mode is on. A click toggles
+/// the mode, as the key does.
+final class ModeBadge: NSView {
+    let category: SearchMode.Category
+    var onClick: () -> Void = {}
+    var lit = false { didSet { if lit != oldValue { needsDisplay = true } } }
+    private var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
+    private let icon: NSImage?
+    private let iconIsSymbol: Bool
+    /// Where the icon came from (the report and the log say which).
+    let iconSource: String
+
+    static let size = NSSize(width: 58, height: 24)
+
+    init(category: SearchMode.Category) {
+        self.category = category
+        (icon, iconSource, iconIsSymbol) = Self.icon(for: category)
+        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        toolTip = "Search \(category.title) (⌘\(category.digit))"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// The source's own icon, found on this Mac at run time — no third-party
+    /// artwork is added to the repo for it:
+    /// - Notes → the VS Code app's icon, from the installed bundle;
+    /// - Mail → a Gmail app (a Chrome app shortcut in `~/Applications/Chrome Apps.localized`)
+    ///   if there is one, else the Gmail mark the ⌘⌃ cheat-sheet already carries
+    ///   for its G key (`Resources/gmail-logo.png`);
+    /// - neither → the category's SF Symbol (Mail's in Gmail red).
+    static func icon(for category: SearchMode.Category) -> (NSImage?, String, Bool) {
+        switch category.mode {
+        case .notes:
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: NotesOpener.bundleID) {
+                return (NSWorkspace.shared.icon(forFile: app.path), "the installed VS Code app's icon", false)
+            }
+        case .mail:
+            let shortcuts = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Chrome Apps.localized")
+            if let app = (try? FileManager.default.contentsOfDirectory(atPath: shortcuts.path))?
+                .first(where: { $0.lowercased().hasPrefix("gmail") && $0.hasSuffix(".app") }) {
+                return (NSWorkspace.shared.icon(forFile: shortcuts.appendingPathComponent(app).path), "the Gmail Chrome app shortcut's icon", false)
+            }
+            if let url = Bundle.module.url(forResource: "gmail-logo", withExtension: "png", subdirectory: "Resources"),
+               let image = NSImage(contentsOf: url) {
+                return (image, "the Gmail mark already in the app's resources (the ⌘⌃ sheet's G key)", false)
+            }
+        default: break
+        }
+        return (NSImage(systemSymbolName: category.symbol, accessibilityDescription: category.title), "an SF Symbol", true)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick() }
+    }
+    override func updateTrackingAreas() {
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let dark = SpotlightLook.isDark(effectiveAppearance)
+        ctx.addPath(SpotlightLook.continuousPath(bounds, radius: bounds.height / 2))
+        let plate = SpotlightLook.plate(dark)
+        ctx.setFillColor((lit ? NSColor.controlAccentColor : plate.withAlphaComponent(plate.alphaComponent * (hovering ? 1.2 : 0.6))).cgColor)
+        ctx.fillPath()
+        let side: CGFloat = 16
+        let iconRect = NSRect(x: 8, y: (bounds.height - side) / 2, width: side, height: side)
+        if let icon {
+            var image = icon
+            if iconIsSymbol {
+                let tint: NSColor = lit ? .white : category.mode == .mail ? NSColor(srgbRed: 0.92, green: 0.26, blue: 0.21, alpha: 1) : .secondaryLabelColor
+                image = icon.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                    .applying(.init(paletteColors: [tint]))) ?? icon
+            }
+            let scale = min(side / image.size.width, side / image.size.height)
+            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+            image.draw(in: NSRect(x: iconRect.midX - size.width / 2, y: iconRect.midY - size.height / 2, width: size.width, height: size.height),
+                       from: .zero, operation: .sourceOver, fraction: lit || hovering ? 1 : 0.75, respectFlipped: true,
+                       hints: [.interpolation: NSImageInterpolation.high])
+        }
+        let key = NSAttributedString(string: "⌘\(category.digit)", attributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: lit ? NSColor.white : NSColor.secondaryLabelColor])
+        key.draw(at: NSPoint(x: iconRect.maxX + 6, y: (bounds.height - key.size().height) / 2))
+    }
+}
+
 /// 🔍 Victor Search — ⌘⌃3 from any app (`EventTapManager`), or the 🔍 button in
 /// PowerPoint's title bar (powerpoint-addons' font bar, over `GET /victor-search`):
 /// one box that finds **apps** (from the first character, instantly, from a
@@ -429,8 +522,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var noteWords: [String] = []
     private var notesPending = false
     private(set) var mode: SearchMode = .all
-    private let modeChip = NSTextField(labelWithString: "")
-    private let modeChipBox = NSView()
+    private var badges: [ModeBadge] = []
     /// He moved the selection himself: later answers must not move it back.
     private var userMoved = false
     private var forcedNote: SlideNote?      // the off-screen render's "loading" state
@@ -506,15 +598,17 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         topIcon.autoresizingMask = [.minXMargin]
         topIcon.isHidden = true
         header.addSubview(topIcon)
-        modeChipBox.wantsLayer = true
-        modeChipBox.layer?.cornerRadius = 11
-        modeChipBox.layer?.cornerCurve = .continuous
-        modeChipBox.isHidden = true
-        modeChipBox.autoresizingMask = [.minXMargin]
-        modeChip.font = .systemFont(ofSize: 13, weight: .medium)
-        modeChip.alignment = .center
-        modeChipBox.addSubview(modeChip)
-        header.addSubview(modeChipBox)
+        // Gmail ⌘1, VS Code ⌘2 — always there, left of the top hit's icon slot.
+        var right = SearchLayout.width - 62
+        for category in SearchMode.badges.reversed() {
+            let badge = ModeBadge(category: category)
+            badge.onClick = { [weak self] in _ = self?.pressed(digit: category.digit) }
+            badge.frame.origin = NSPoint(x: right - badge.frame.width, y: (SearchLayout.fieldHeight - badge.frame.height) / 2)
+            badge.autoresizingMask = [.minXMargin]
+            right = badge.frame.minX - 6
+            header.addSubview(badge)
+            badges.insert(badge, at: 0)
+        }
         panel.onCommandDigit = { [weak self] digit in self?.pressed(digit: digit) ?? false }
         header.addSubview(glyph)
         header.addSubview(field)
@@ -728,27 +822,20 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         search()   // also with an empty field: Mail's "not set up yet" line shows at once
     }
 
-    /// The active category in the field: its symbol where the magnifier is, its
-    /// name in the placeholder and in a chip at the right end. All: the magnifier.
+    /// The active mode in the field: its badge lit (Gmail ⌘1, VS Code ⌘2) and
+    /// its name in the placeholder. The glyph stays the magnifier, except in a
+    /// mode that has no badge (Slides), where its symbol takes the place.
     private func showMode() {
-        let dark = SpotlightLook.isDark(panel.effectiveAppearance)
         let category = mode.category
-        glyph.image = NSImage(systemSymbolName: category?.symbol ?? "magnifyingglass", accessibilityDescription: category?.title)?
-            .withSymbolConfiguration(.init(pointSize: category == nil ? SpotlightLook.glyphPointSize : 21, weight: .regular))
-        glyph.contentTintColor = category == nil ? .secondaryLabelColor : .controlAccentColor
+        let symbol = category.flatMap { $0.badge ? nil : $0.symbol }
+        glyph.image = NSImage(systemSymbolName: symbol ?? "magnifyingglass", accessibilityDescription: category?.title)?
+            .withSymbolConfiguration(.init(pointSize: symbol == nil ? SpotlightLook.glyphPointSize : 21, weight: .regular))
+        glyph.contentTintColor = symbol == nil ? .secondaryLabelColor : .controlAccentColor
         field.placeholderAttributedString = NSAttributedString(string: category.map { "Search \($0.title)" } ?? Self.placeholder, attributes: [
             .font: SpotlightLook.queryFont, .foregroundColor: NSColor.secondaryLabelColor])
-        modeChipBox.isHidden = category == nil
-        if let category {
-            modeChip.stringValue = "\(category.title)  ⌘\(category.digit)"
-            modeChip.textColor = .secondaryLabelColor
-            modeChipBox.layer?.backgroundColor = SpotlightLook.plate(dark).cgColor
-            let width = ceil(modeChip.intrinsicContentSize.width) + 20
-            modeChipBox.frame = NSRect(x: SearchLayout.width - 64 - width, y: (SearchLayout.fieldHeight - 22) / 2, width: width, height: 22)
-            modeChip.frame = NSRect(x: 0, y: 3, width: width, height: 16)
-        }
+        for badge in badges { badge.lit = badge.category.mode == mode }
         var frame = field.frame
-        frame.size.width = SearchLayout.width - frame.minX - (category == nil ? 62 : 64 + modeChipBox.frame.width + 8)
+        frame.size.width = (badges.first?.frame.minX ?? SearchLayout.width - 62) - 8 - frame.minX
         field.frame = frame
     }
 

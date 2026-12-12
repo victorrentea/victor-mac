@@ -366,15 +366,37 @@ final class VictorSearchTests: XCTestCase {
         for mode in SearchMode.allCases where mode != .all { XCTAssertNotNil(mode.category, "\(mode) is reachable by a digit") }
     }
 
-    func testACategoryShowsOnlyItsSourceWithMoreRoom() {
-        XCTAssertTrue(SearchMode.all.shows(.notes) && SearchMode.all.shows(.slides))
-        XCTAssertTrue(SearchMode.notes.shows(.notes))
-        XCTAssertFalse(SearchMode.notes.shows(.slides) || SearchMode.slides.shows(.notes))
-        XCTAssertFalse(SearchMode.mail.shows(.notes) || SearchMode.mail.shows(.slides))
-        XCTAssertEqual(SearchMode.all.noteRows, 5, "All: the first few lines")
+    func testTheDefaultIsAppsAndSlidesOnlyMailAndNotesHaveTheirOwnMode() {
+        XCTAssertEqual(SearchMode.all.sources, [.all, .slides], "apps (the default itself) and slides")
+        XCTAssertTrue(SearchMode.all.shows(.slides))
+        XCTAssertFalse(SearchMode.all.shows(.notes), "notes are never asked or shown in the default list")
+        XCTAssertFalse(SearchMode.all.shows(.mail))
+        XCTAssertEqual(SearchMode.notes.sources, [.notes])
+        XCTAssertEqual(SearchMode.mail.sources, [.mail])
+        XCTAssertEqual(SearchMode.slides.sources, [.slides])
+        for mode in SearchMode.allCases where mode != .all {
+            XCTAssertFalse(mode.shows(.all), "\(mode): no app rows in a category")
+            for other in SearchMode.allCases where other != .all && other != mode { XCTAssertFalse(mode.shows(other)) }
+        }
         XCTAssertNil(SearchMode.notes.noteRows, "⌘2: every matching note, it scrolls")
-        XCTAssertTrue(SearchMode.notes.noteLinks && !SearchMode.all.noteLinks)
+        XCTAssertTrue(SearchMode.notes.noteLinks)
         XCTAssertGreaterThan(SearchMode.slides.slideHits, SearchMode.all.slideHits)
+    }
+
+    func testTwoBadgesInTheFieldGmailThenVSCode() {
+        XCTAssertEqual(SearchMode.badges.map(\.mode), [.mail, .notes])
+        XCTAssertEqual(SearchMode.badges.map(\.digit), [1, 2])
+        XCTAssertEqual(SearchMode.slides.category?.badge, false, "Slides keeps its key, without a badge")
+    }
+
+    func testABadgeFindsItsIconOnThisMacOrFallsBackToASymbol() {
+        for category in SearchMode.badges {
+            let (image, source, _) = ModeBadge.icon(for: category)
+            XCTAssertNotNil(image, "\(category.title): \(source)")
+        }
+        let (_, source, isSymbol) = ModeBadge.icon(for: SearchMode.slides.category!)
+        XCTAssertEqual(source, "an SF Symbol")
+        XCTAssertTrue(isSymbol)
     }
 
     func testMailHasItsKeyButNoSourceYet() {
