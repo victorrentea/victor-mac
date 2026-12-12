@@ -1,6 +1,7 @@
 import AppKit
 
-/// The ⌃Tab strip: ⌘Tab's look, with favicons for app icons.
+/// The ⌃Tab strip: ⌘Tab's bar, with a picture of each page where ⌘Tab has an
+/// app icon.
 ///
 /// A dark translucent bar in the middle of the screen Chrome is on, one cell
 /// per tab, the selected one on a lighter rounded plate. **It never takes
@@ -8,16 +9,24 @@ import AppKit
 /// own focus — the address bar, a form field — is where it was when ⌃ is let go
 /// on the same tab.
 ///
-/// **One departure from ⌘Tab: every cell carries its title**, dimmed, not only
-/// the selected one. Apps are told apart by their icons; five Gmail tabs are
-/// not.
+/// **Two departures from ⌘Tab**, both because tabs are not apps. Each cell is a
+/// **thumbnail of the page** (Victor, 2026-12-12: *"ideal să se vadă și
+/// thumbnails ale conținutului paginilor, nu doar favicon și titlul"*) with the
+/// favicon and title under it; a tab Chrome has not shown since it started has
+/// no picture yet and gets its favicon, large, in the same frame. And **every
+/// cell carries its title**, dimmed, not only the selected one: five Gmail tabs
+/// share one icon.
 @MainActor
 final class ChromeTabSwitcherOverlay {
 
-    private static let cell = CGSize(width: 124, height: 132)
-    private static let plate: CGFloat = 96
-    private static let icon: CGFloat = 64
-    private static let padding: CGFloat = 16
+    /// A cell's widest: eight of these fit a 16" Retina; on a narrower screen
+    /// they shrink together (`build`).
+    private static let maxThumbWidth: CGFloat = 208
+    /// Height over width of the picture's frame — a browser window's top part.
+    private static let thumbAspect: CGFloat = 0.62
+    private static let inset: CGFloat = 8          // plate around the picture
+    private static let titleRow: CGFloat = 24
+    private static let padding: CGFloat = 14
 
     private final class StripPanel: NSPanel {
         init() {
@@ -33,6 +42,31 @@ final class ChromeTabSwitcherOverlay {
         }
     }
 
+    /// The page's picture, scaled to the frame's width and **cut from the top**:
+    /// the top of a page (its header, its title) is what one recognises it by.
+    /// Drawn by hand rather than as layer contents so the test snapshot,
+    /// which renders views off-screen, shows it too.
+    private final class ThumbView: NSView {
+        var shot: NSImage?
+        var favicon: NSImage?
+
+        override func draw(_ dirtyRect: NSRect) {
+            let frame = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            if let shot, shot.size.width > 0 {
+                frame.addClip()
+                let height = bounds.width * shot.size.height / shot.size.width
+                shot.draw(in: NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height))
+            } else {
+                NSColor(white: 1, alpha: 0.08).setFill()
+                frame.fill()
+                let side = min(56, bounds.height * 0.5)
+                favicon?.draw(in: NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2,
+                                         width: side, height: side))
+            }
+        }
+    }
+
     /// One tab. Reports the pointer **moving** over it, not entering it: a cell
     /// rebuilt under a resting pointer would otherwise snatch the selection
     /// back from the keyboard on every Tab — ⌘Tab ignores a still mouse too.
@@ -40,31 +74,32 @@ final class ChromeTabSwitcherOverlay {
         var index = 0
         var onHover: ((Int) -> Void)?
         var onClick: ((Int) -> Void)?
-        let plate = NSView()
-        let image = NSImageView()
+        let thumb = ThumbView()
+        let favicon = NSImageView()
         let label = NSTextField(labelWithString: "")
 
         override init(frame: NSRect) {
             super.init(frame: frame)
-            plate.wantsLayer = true
-            plate.layer?.cornerRadius = 18
-            plate.layer?.cornerCurve = .continuous
-            image.imageScaling = .scaleProportionallyUpOrDown
+            wantsLayer = true
+            layer?.cornerRadius = 12
+            layer?.cornerCurve = .continuous
+            let inset = ChromeTabSwitcherOverlay.inset, row = ChromeTabSwitcherOverlay.titleRow
+            thumb.frame = NSRect(x: inset, y: row + 2, width: frame.width - inset * 2,
+                                 height: frame.height - row - 2 - inset)
+            favicon.imageScaling = .scaleProportionallyUpOrDown
+            favicon.frame = NSRect(x: inset + 1, y: 5, width: 16, height: 16)
             label.font = .systemFont(ofSize: 11, weight: .medium)
-            label.alignment = .center
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
-            addSubview(plate); addSubview(image); addSubview(label)
-            let p = ChromeTabSwitcherOverlay.plate, i = ChromeTabSwitcherOverlay.icon
-            plate.frame = NSRect(x: (frame.width - p) / 2, y: frame.height - p, width: p, height: p)
-            image.frame = plate.frame.insetBy(dx: (p - i) / 2, dy: (p - i) / 2)
-            label.frame = NSRect(x: 4, y: 8, width: frame.width - 8, height: 16)
+            label.frame = NSRect(x: inset + 22, y: 5, width: frame.width - inset * 2 - 22, height: 16)
+            addSubview(thumb); addSubview(favicon); addSubview(label)
         }
         required init?(coder: NSCoder) { fatalError() }
 
         func paint(selected: Bool) {
-            plate.layer?.backgroundColor = NSColor(white: 1, alpha: selected ? 0.2 : 0).cgColor
-            label.textColor = NSColor(white: 1, alpha: selected ? 1 : 0.55)
+            layer?.backgroundColor = NSColor(white: 1, alpha: selected ? 0.22 : 0).cgColor
+            label.textColor = NSColor(white: 1, alpha: selected ? 1 : 0.6)
+            thumb.alphaValue = selected ? 1 : 0.85
         }
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -85,11 +120,23 @@ final class ChromeTabSwitcherOverlay {
     private var panel: StripPanel?
     private var cells: [CellView] = []
     private var shown: [ChromeTabSwitcherPolicy.Tab] = []
-    private let icons = NSCache<NSString, NSImage>()
+    private var shownThumbs: [Int: String] = [:]
+    /// Decoded favicons and thumbnails, keyed by their base64.
+    private let images = NSCache<NSString, NSImage>()
     private static let noIcon = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
 
-    func show(tabs: [ChromeTabSwitcherPolicy.Tab], index: Int, forTest: Bool = false) {
-        if panel == nil || tabs != shown { build(tabs, forTest: forTest) }
+    /// `thumbs`: base64 JPEG by tab id, for the tabs that have one.
+    func show(tabs: [ChromeTabSwitcherPolicy.Tab], thumbs: [Int: String], index: Int, forTest: Bool = false) {
+        if panel == nil || tabs != shown {
+            build(tabs, thumbs: thumbs, forTest: forTest)
+        } else if thumbs != shownThumbs {
+            // A picture arrived for a strip that is up: swap it in place.
+            shownThumbs = thumbs
+            for cell in cells {
+                cell.thumb.shot = thumbs[tabs[cell.index].id].flatMap(image(base64:))
+                cell.thumb.needsDisplay = true
+            }
+        }
         for cell in cells { cell.paint(selected: cell.index == index) }
         panel?.orderFrontRegardless()
         if forTest { writeSnapshot() }
@@ -100,30 +147,48 @@ final class ChromeTabSwitcherOverlay {
         panel = nil
         cells = []
         shown = []
+        shownThumbs = [:]
     }
 
-    private func build(_ tabs: [ChromeTabSwitcherPolicy.Tab], forTest: Bool) {
+    private func build(_ tabs: [ChromeTabSwitcherPolicy.Tab], thumbs: [Int: String], forTest: Bool) {
+        // Where Chrome is — `NSScreen.main` is the screen of the window with the
+        // keyboard. Never the 🪞 invisible one; a test run stays off the Retina,
+        // which is the screen the room sees; and a strip already up stays put.
+        let physical = NSScreen.physical
+        guard let screen = self.panel?.screen
+            ?? (forTest ? NSScreen.offRetinaScreens.first : nil)
+            ?? NSScreen.main.flatMap({ physical.contains($0) ? $0 : nil })
+            ?? physical.first else { return }
         let panel = self.panel ?? StripPanel()
         self.panel = panel
         shown = tabs
+        shownThumbs = thumbs
 
-        let size = CGSize(width: Self.cell.width * CGFloat(tabs.count) + Self.padding * 2,
-                          height: Self.cell.height + Self.padding * 2)
+        let room = screen.frame.width - 48 - Self.padding * 2
+        let cellWidth = min(Self.maxThumbWidth + Self.inset * 2, floor(room / CGFloat(tabs.count)))
+        let thumbHeight = ((cellWidth - Self.inset * 2) * Self.thumbAspect).rounded()
+        let cellSize = CGSize(width: cellWidth, height: Self.inset + thumbHeight + 2 + Self.titleRow)
+        let size = CGSize(width: cellSize.width * CGFloat(tabs.count) + Self.padding * 2,
+                          height: cellSize.height + Self.padding * 2)
+
         let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         glass.material = .hudWindow
         glass.blendingMode = .behindWindow
         glass.state = .active
         glass.wantsLayer = true
-        glass.layer?.cornerRadius = 26
+        glass.layer?.cornerRadius = 22
         glass.layer?.cornerCurve = .continuous
         glass.layer?.masksToBounds = true
 
         cells = tabs.enumerated().map { i, tab in
-            let cell = CellView(frame: NSRect(x: Self.padding + CGFloat(i) * Self.cell.width, y: Self.padding,
-                                              width: Self.cell.width, height: Self.cell.height))
+            let cell = CellView(frame: NSRect(origin: CGPoint(x: Self.padding + CGFloat(i) * cellSize.width,
+                                                              y: Self.padding), size: cellSize))
             cell.index = i
-            cell.image.image = image(for: tab)
-            cell.image.contentTintColor = NSColor(white: 1, alpha: 0.7)
+            let icon = tab.icon.flatMap(image(base64:)) ?? Self.noIcon
+            cell.favicon.image = icon
+            cell.favicon.contentTintColor = NSColor(white: 1, alpha: 0.7)
+            cell.thumb.favicon = icon
+            cell.thumb.shot = thumbs[tab.id].flatMap(image(base64:))
             cell.label.stringValue = tab.title
             cell.onHover = { [weak self] i in self?.onHover?(i) }
             cell.onClick = { [weak self] i in self?.onClick?(i) }
@@ -132,23 +197,15 @@ final class ChromeTabSwitcherOverlay {
         }
         panel.contentView = glass
 
-        // Where Chrome is — `NSScreen.main` is the screen of the window with the
-        // keyboard. Never the 🪞 invisible one; and a test run stays off the
-        // Retina, which is the screen the room sees.
-        let physical = NSScreen.physical
-        guard let screen = (forTest ? NSScreen.offRetinaScreens.first : nil)
-            ?? NSScreen.main.flatMap({ physical.contains($0) ? $0 : nil })
-            ?? physical.first else { return }
         let frame = screen.frame
         panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
                               width: size.width, height: size.height), display: true)
     }
 
-    private func image(for tab: ChromeTabSwitcherPolicy.Tab) -> NSImage? {
-        guard let icon = tab.icon else { return Self.noIcon }
-        if let cached = icons.object(forKey: icon as NSString) { return cached }
-        guard let data = Data(base64Encoded: icon), let image = NSImage(data: data) else { return Self.noIcon }
-        icons.setObject(image, forKey: icon as NSString)
+    private func image(base64: String) -> NSImage? {
+        if let cached = images.object(forKey: base64 as NSString) { return cached }
+        guard let data = Data(base64Encoded: base64), let image = NSImage(data: data) else { return nil }
+        images.setObject(image, forKey: base64 as NSString)
         return image
     }
 

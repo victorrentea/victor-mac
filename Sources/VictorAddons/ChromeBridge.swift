@@ -43,6 +43,8 @@ final class ChromeBridge {
     /// every change, and whether one of its windows has Chrome's focus. Called
     /// on `queue`; an empty list when the client that sent them goes away.
     var onTabs: (([ChromeTabSwitcherPolicy.Tab], Bool) -> Void)?
+    /// A tab's page thumbnail (base64 JPEG), sent when the extension takes it.
+    var onTabThumb: ((Int, String) -> Void)?
     /// Which client the tabs came from, to forget them when it leaves.
     private var tabsClient: UUID?
     private var keepAliveTimer: DispatchSourceTimer?
@@ -227,7 +229,8 @@ final class ChromeBridge {
         return listeners > 0
     }
 
-    /// ⌃Tab's verdict for the extension: `tab-activate` or `tab-close`.
+    /// ⌃Tab's word to the extension: `tab-activate`, `tab-close`, or
+    /// `tabs-capture` (photograph the tab in front; `id` unused).
     /// Never blocks — it is called from the event tap's thread.
     func sendTabCommand(_ type: String, id: Int) {
         queue.async { [weak self] in
@@ -307,6 +310,10 @@ final class ChromeBridge {
                         guard self.connections[id] != nil else { return }
                         self.tabsClient = id
                         self.onTabs?(tabs, focused)
+                    }
+                case "tab-thumb":
+                    if let tabId = msg["id"] as? Int, let jpeg = msg["jpeg"] as? String {
+                        self.onTabThumb?(tabId, jpeg)
                     }
                 case "caret":
                     let reqId = msg["id"] as? Int ?? -1

@@ -22,6 +22,9 @@ final class ChromeTabSwitcher {
     private var policy = ChromeTabSwitcherPolicy()
     private var snapshot: [ChromeTabSwitcherPolicy.Tab] = []
     private var chromeFocused = false
+    /// Page thumbnails by tab id, base64 JPEG, as the extension takes them.
+    /// A tab that has not been in front since Chrome started has none.
+    private var thumbs: [Int: String] = [:]
     /// Bumped per gesture so a reveal timer from an earlier one does nothing.
     private var generation = 0
 
@@ -31,6 +34,23 @@ final class ChromeTabSwitcher {
     init(bridge: ChromeBridge) {
         self.bridge = bridge
         bridge.onTabs = { [weak self] tabs, focused in self?.update(tabs: tabs, focused: focused) }
+        bridge.onTabThumb = { [weak self] id, jpeg in self?.update(thumb: jpeg, of: id) }
+    }
+
+    private func update(thumb: String, of id: Int) {
+        lock.lock()
+        thumbs[id] = thumb
+        // Closed tabs never say goodbye here; keep the pile bounded.
+        if thumbs.count > 80 {
+            let live = Set(snapshot.map(\.id) + policy.tabs.map(\.id) + [id])
+            thumbs = thumbs.filter { live.contains($0.key) }
+        }
+        // The photo of "where I am" is taken as ⌃Tab goes down and lands a
+        // moment after the strip is drawn: redraw with it.
+        let redraw: [ChromeTabSwitcherPolicy.Effect] = policy.revealed && policy.tabs.contains { $0.id == id }
+            ? [.show(tabs: policy.tabs, index: policy.index)] : []
+        lock.unlock()
+        run(redraw)
     }
 
     private func update(tabs: [ChromeTabSwitcherPolicy.Tab], focused: Bool) {
@@ -100,7 +120,8 @@ final class ChromeTabSwitcher {
         }
         let state: [String: Any] = [
             "chromeFocused": chromeFocused,
-            "snapshot": snapshot.map { ["id": $0.id, "title": $0.title, "iconBytes": $0.icon?.count ?? 0] },
+            "snapshot": snapshot.map { ["id": $0.id, "title": $0.title, "iconBytes": $0.icon?.count ?? 0,
+                                    "thumbBytes": thumbs[$0.id]?.count ?? 0] },
             "active": policy.isActive,
             "revealed": policy.revealed,
             "index": policy.index,
@@ -145,6 +166,7 @@ final class ChromeTabSwitcher {
         for effect in effects {
             switch effect {
             case .armReveal:
+                bridge?.sendTabCommand("tabs-capture", id: 0)
                 lock.lock()
                 generation += 1
                 let mine = generation
@@ -157,11 +179,14 @@ final class ChromeTabSwitcher {
                     self.run(due, test: test)
                 }
             case .show(let tabs, let index):
+                lock.lock()
+                let shots = thumbs.filter { id, _ in tabs.contains { $0.id == id } }
+                lock.unlock()
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.overlay.onHover = { [weak self] i in self?.pointer(i, click: false) }
                     self.overlay.onClick = { [weak self] i in self?.pointer(i, click: true) }
-                    self.overlay.show(tabs: tabs, index: index, forTest: test)
+                    self.overlay.show(tabs: tabs, thumbs: shots, index: index, forTest: test)
                 }
             case .hide:
                 DispatchQueue.main.async { [weak self] in self?.overlay.hide() }
