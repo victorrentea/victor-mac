@@ -140,6 +140,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🎙️ ⌘⌃M's box for a reminder dictated from scratch (nothing selected,
     /// stale clipboard). Main-thread only; created on first use.
     @MainActor private lazy var reminderDictationBox = ReminderDictationBox()
+    /// 🔍 ⌘⌃3 Victor Search (`docs/victor-search.md`). Main thread only.
+    private lazy var victorSearchPanel: VictorSearchPanel = {
+        let panel = VictorSearchPanel()
+        panel.onPickSlide = { hit in
+            SlideNavigator.goTo(path: hit.path, slide: hit.slide) { ok, message in
+                if ok { overlayInfo("🔍 Victor Search: \(message)") } else { overlayError("🔍 Victor Search: \(message)") }
+                NSRunningApplication.runningApplications(withBundleIdentifier: SlideNavigator.powerPointBundle)
+                    .first?.activate()
+            }
+        }
+        return panel
+    }()
     /// True while the training-assistant daemon is connected to our local WS
     /// server (≥1 client). Gates the Group Photo prompt so it only fires when
     /// there's an audience to photograph.
@@ -1700,6 +1712,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestReminderMail = { [weak self] in
             DispatchQueue.global(qos: .userInitiated).async { self?.sendClipboardReminder() }
         }
+        // 🔍 /victor-search — the ⌘⌃3 panel without the key: the font bar's 🔍 button
+        // in PowerPoint's title bar asks here (`from=button`), tests ask `action=`.
+        tabletServer?.onVictorSearch = { [weak self] action, button in
+            guard let self else { return "{\"ok\":false,\"reason\":\"app-gone\"}" }
+            if button { self.victorSearchPanel.toggleFromButton() }
+            else { self.victorSearchPanel.perform(action, source: "GET /victor-search?action=\(action.rawValue)") }
+            return self.victorSearchPanel.stateJSON
+        }
+        tabletServer?.onTestVictorSearchRender = { query, dark, state, out in
+            VictorSearchPanel.render(query: query, dark: dark, state: state, out: out)
+            return "{\"ok\":true,\"pending\":true,\"out\":\"\(out)\"}"
+        }
+        tabletServer?.onTestVictorSearchShow = { [weak self] x, top, query in
+            guard let self else { return "{\"ok\":false,\"reason\":\"app-gone\"}" }
+            self.victorSearchPanel.openForLookTest(x: x, fromTop: top, typed: query)
+            return self.victorSearchPanel.stateJSON
+        }
+        tabletServer?.onTestSlideSearchGoto = { path, slide in
+            SlideNavigator.goTo(path: path, slide: slide) { ok, message in
+                overlayInfo("🔍 Victor Search: goto test → \(ok ? "ok" : "FAILED"): \(message)")
+            }
+            return "{\"ok\":true,\"pending\":true}"
+        }
         // /test/reminder-dictation — open the 🎙️ ⌘⌃M dictation box directly,
         // whatever the clipboard holds. Opening sends nothing; only ⏎ does.
         tabletServer?.onTestReminderDictationSubmit = { [weak self] in
@@ -2415,6 +2450,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             }
         }
         eventTap.onFocusVSCodeScratch = { VSCodeScratchWindow.bringToFront() }
+        // 🔍 ⌘⌃3 — Victor Search (the tap calls this on the main queue).
+        eventTap.onToggleVictorSearch = { [weak self] in self?.victorSearchPanel.perform(.toggle, source: "⌘⌃3") }
         eventTap.onOpenFocusPlaylist = { [weak self] in
             DispatchQueue.main.async { self?.startFocusPlaylist() }
         }
@@ -3149,6 +3186,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
     func tearDownForReplacement() {
         whisperManager?.killImmediate()
+        SlideEngine.shared.terminate()
     }
 
     /// **Take the shared choice and make both halves of this app agree with
@@ -3346,6 +3384,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// subtitles are the one feature here that does both, and quitting
     /// mid-sentence is exactly when nobody would think to turn them off.
     func applicationWillTerminate(_ notification: Notification) {
+        SlideEngine.shared.terminate()
         // A take cut by a quit must still be a playable file.
         VoiceRecorder.shared.stopAndWait()
         liveCaptions.shutdown()

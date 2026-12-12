@@ -97,6 +97,8 @@ class EventTapManager {
     var onOpenNotesDoc: (() -> Void)?
     var onOpenInteract: (() -> Void)?
     var onFocusVSCodeScratch: (() -> Void)?
+    /// ⌘⌃3 — 🔍 Victor Search, open or closed (`VictorSearchPanel`).
+    var onToggleVictorSearch: (() -> Void)?
     /// ⌘⌃F — open the 🎧 focus playlist on YouTube, on a random track.
     var onOpenFocusPlaylist: (() -> Void)?
     /// 😀 right ⌥ tapped twice — the emoji picker for every emoji not on a key
@@ -217,6 +219,7 @@ private let VK_SECTION: CGKeyCode = 0x0A  // kVK_ISO_Section, the § key top-lef
     private let VK_M: CGKeyCode = 0x2E
     private let VK_O: CGKeyCode = 0x1F
     private let VK_0: CGKeyCode = 0x1D
+    private let VK_3: CGKeyCode = 0x14
     private let VK_9: CGKeyCode = 0x19
     private let VK_8: CGKeyCode = 0x1C
     private let VK_7: CGKeyCode = 0x1A
@@ -1532,6 +1535,18 @@ private let VK_I: CGKeyCode = 0x22
         // `VSCodeScratchWindow`. B sits under the hand next to N (the notes doc).
         if keyCode == VK_B && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.onFocusVSCodeScratch?() }
+            return nil
+        }
+
+        // Cmd+Ctrl+3 → 🔍 Victor Search, open or closed (suppress): one box that
+        // finds apps and the slides of every deck (`VictorSearchPanel`). The
+        // slide half came from powerpoint-addons' font bar on 2026-12-12, where
+        // this key was a Carbon hotkey. **Autorepeat is swallowed
+        // and ignored**: it is a toggle, and a held key would flicker the panel.
+        if keyCode == VK_3 && hasCmd && hasCtrl && !hasOpt && !hasShift {
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                DispatchQueue.main.async { [weak self] in self?.onToggleVictorSearch?() }
+            }
             return nil
         }
 

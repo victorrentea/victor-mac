@@ -43,6 +43,15 @@ class TabletHttpServer {
 case testTerminalFont
         case testCaret
         case testVSCodeScratch
+        /// 🔍 Victor Search (⌘⌃3): toggle / open / close / state. `button`: asked by
+        /// the font bar's 🔍 button, whose click has just closed it.
+        case victorSearch(SlideSearch.Action, button: Bool)
+        /// 🔍 The panel drawn off screen into a PNG (query, dark, state, out).
+        case testVictorSearchRender(query: String, dark: Bool, state: String?, out: String)
+        /// 🔍 The real panel at a fixed spot of the primary screen, with text typed.
+        case testVictorSearchShow(x: Double, top: Double, query: String)
+        /// 🔍 Open a deck (a copy in a scratch dir) at a slide, as a pick does.
+        case testSlideSearchGoto(path: String, slide: Int)
         case testAudioPlaying
     /// Raise the 🎤 DJI dead-transmitter alarm — see docs/testing.md.
     case testMicDead(String?)
@@ -512,6 +521,14 @@ case testTerminalFont
     var onTestHandsOffTakeover: ((String?, Int32?) -> String)?
     /// ✋ Render the preview PNG (dark?, path); returns JSON.
     var onTestHandsOffRender: ((Bool, String) -> String)?
+    /// 🔍 Victor Search: do the action (from the font bar's button?); returns its state as JSON.
+    var onVictorSearch: ((SlideSearch.Action, Bool) -> String)?
+    /// 🔍 Render the panel off screen (query, dark, state, out); returns JSON.
+    var onTestVictorSearchRender: ((String, Bool, String?, String) -> String)?
+    /// 🔍 Open the real panel at (x, top) of the primary screen with that text; returns its state.
+    var onTestVictorSearchShow: ((Double, Double, String) -> String)?
+    /// 🔍 Open the deck at that slide (path, slide); the outcome goes to the log.
+    var onTestSlideSearchGoto: ((String, Int) -> String)?
     /// 🔒 Synthetic hover on a lock / snapshot (corner, screen, leave).
     var onTestHandsOffHover: ((String?, Int, Bool) -> String)?
     /// 🔒 One counted click on a lock (corner, screen, marker, holder).
@@ -678,6 +695,18 @@ case testTerminalFont
             case .testCaret:
                 contentType = "application/json"
                 body = CaretLocatorProbe.json()
+            case .victorSearch(let action, let button):
+                contentType = "application/json"
+                body = self.onVictorSearch?(action, button) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testVictorSearchRender(let query, let dark, let state, let out):
+                contentType = "application/json"
+                body = self.onTestVictorSearchRender?(query, dark, state, out) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testVictorSearchShow(let x, let top, let query):
+                contentType = "application/json"
+                body = self.onTestVictorSearchShow?(x, top, query) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testSlideSearchGoto(let path, let slide):
+                contentType = "application/json"
+                body = self.onTestSlideSearchGoto?(path, slide) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
             case .testVSCodeScratch:
                 // Same action as ⌘⌃B, off this thread (it hops to main itself).
                 DispatchQueue.global(qos: .userInitiated).async { VSCodeScratchWindow.bringToFront() }
@@ -1205,6 +1234,27 @@ case testTerminalFont
             return .testTerminalFont
         case "/test/caret":
             return .testCaret
+        case "/victor-search":
+            let asked = queryItems.first(where: { $0.name == "action" })?.value ?? "toggle"
+            guard let action = SlideSearch.Action(rawValue: asked) else { return .unknown }
+            return .victorSearch(action, button: queryItems.contains { $0.name == "from" && $0.value == "button" })
+        case "/test/victor-search/render":
+            let appearance = queryItems.first(where: { $0.name == "appearance" })?.value ?? "dark"
+            let asked = queryItems.first(where: { $0.name == "out" })?.value ?? "/tmp/victor-search-\(appearance).png"
+            guard let out = HttpAccessPolicy.scratchPath(asked) else { return .unknown }
+            return .testVictorSearchRender(query: queryItems.first(where: { $0.name == "q" })?.value ?? "",
+                                           dark: appearance == "dark",
+                                           state: queryItems.first(where: { $0.name == "state" })?.value, out: out)
+        case "/test/victor-search/show":
+            guard let x = queryItems.first(where: { $0.name == "x" })?.value.flatMap(Double.init),
+                  let top = queryItems.first(where: { $0.name == "top" })?.value.flatMap(Double.init) else { return .unknown }
+            return .testVictorSearchShow(x: x, top: top, query: queryItems.first(where: { $0.name == "q" })?.value ?? "")
+        case "/test/slide-search/goto":
+            // Only a copy in a scratch dir: a test must not open (and so mark seen) a real deck.
+            guard let path = HttpAccessPolicy.scratchPath(queryItems.first(where: { $0.name == "path" })?.value),
+                  let slide = queryItems.first(where: { $0.name == "slide" })?.value.flatMap({ Int($0) }), slide >= 1
+            else { return .unknown }
+            return .testSlideSearchGoto(path: path, slide: slide)
         case "/test/vscode-scratch":
             return .testVSCodeScratch
         case "/test/state":

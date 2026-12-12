@@ -54,6 +54,9 @@ enum CommandControlShortcuts {
                          // "scratch" until 2026-12-04, when Victor asked for "VSC .txt".
                          // The space is a no-break one, so the label stays on one line
                          // instead of wrapping ".txt" under "VSC".
+        20: "search",    // 3 — 🔍 Victor Search: one box for apps and for the slides
+                         // of every deck (2026-12-12; the slide half came from
+                         // powerpoint-addons' font bar).
         38: "interact",  // J — interact.victorrentea.ro in Chrome (2026-12-04)
         40: "catalog",   // K — training Catalog.docx (the 📕 rides in the corner)
         37: "📅",        // L — Google Calendar
@@ -163,6 +166,7 @@ enum CommandControlShortcuts {
     /// confirmation.
     static let accents: [Int: String] = [
         14: "@",   // E — email
+        20: "🔍",  // 3 — the same glass as the button in PowerPoint's title bar
         6:  "🔗",  // Z — the Zoom room link
         1:  "🚀",  // S — the selection is launched into the notes
         9:  "🚀",  // V — the same launch, for the clipboard. The one deliberately
