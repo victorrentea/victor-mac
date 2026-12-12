@@ -59,7 +59,59 @@ enum SpotlightLook {
 
     static func isDark(_ appearance: NSAppearance) -> Bool { appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
     /// The selected row's plate and the separators: light on dark glass, dark on light.
-    static func plate(_ dark: Bool) -> NSColor { dark ? NSColor.white.withAlphaComponent(0.155) : NSColor.black.withAlphaComponent(0.08) }
+    /// 0.11, not Spotlight's ~0.125: over a white backdrop Spotlight's plate leaves its
+    /// white title at 3.8:1; this keeps it at 4.5:1 (`SpotlightLookContrastTests`).
+    static func plate(_ dark: Bool) -> NSColor { dark ? NSColor.white.withAlphaComponent(0.11) : NSColor.black.withAlphaComponent(0.08) }
+    /// Secondary text drawn by hand (captions, note headings, the quiet lines, badge keys):
+    /// bright enough to hold 4.5:1 on the glass over a WHITE backdrop, where the interior
+    /// is a mid grey (94–101), not only over a dark one.
+    static func secondary(_ dark: Bool) -> NSColor { dark ? NSColor.white.withAlphaComponent(0.84) : NSColor.black.withAlphaComponent(0.8) }
+    /// Decoration next to it (line numbers, a heading's tail): dimmer, no contrast promise.
+    static func tertiary(_ dark: Bool) -> NSColor { dark ? NSColor.white.withAlphaComponent(0.6) : NSColor.black.withAlphaComponent(0.55) }
+    /// Spotlight's placeholder and magnifier are **added** to whatever the glass shows
+    /// (measured: interior + 124 on black, grey, white and red backdrops alike), so they
+    /// get lighter as the panel does. Drawn with a plus-lighter layer in this grey.
+    static let additiveGrey = NSColor(white: 124.0 / 255, alpha: 1)
+
+    // MARK: What the glass looks like over a backdrop (measured 2026-12-12, dark appearance)
+
+    /// The panel's interior grey over a solid backdrop of that grey (0…255): Spotlight's
+    /// large, non-adaptive glass lets about a third of the backdrop through — 15 over
+    /// black, 60 over mid grey, 94 over white — and a panel showing results is 7 lighter.
+    static func interior(overBackdrop b: Double, expanded: Bool) -> Double {
+        let pill = b <= 128 ? 15 + (60 - 15) * b / 128 : 60 + (94 - 60) * (b - 128) / 127
+        return pill + (expanded ? 7 : 0)
+    }
+
+    /// What a white (or black) ink of that alpha looks like on that interior.
+    static func blended(alpha: Double, white: Bool = true, on interior: Double) -> Double {
+        interior + alpha * ((white ? 255 : 0) - interior)
+    }
+
+    /// A lit badge's fill: the accent colour, darkened until a white key reads 4.5:1 on it
+    /// (plain system blue gives 3.6:1; a yellow accent needs far more).
+    static func badgeFill(accent: NSColor) -> NSColor {
+        func ratio(_ c: NSColor) -> Double {
+            guard let rgb = c.usingColorSpace(.sRGB) else { return 21 }
+            func lin(_ v: CGFloat) -> Double { let c = Double(v); return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let l = 0.2126 * lin(rgb.redComponent) + 0.7152 * lin(rgb.greenComponent) + 0.0722 * lin(rgb.blueComponent)
+            return 1.05 / (l + 0.05)
+        }
+        var fraction: CGFloat = 0.26
+        var fill = accent.blended(withFraction: fraction, of: .black) ?? accent
+        while ratio(fill) < 4.5, fraction < 0.9 {
+            fraction += 0.06
+            fill = accent.blended(withFraction: fraction, of: .black) ?? accent
+        }
+        return fill
+    }
+
+    /// WCAG contrast ratio of two greys (0…255).
+    static func contrast(_ a: Double, _ b: Double) -> Double {
+        func lum(_ v: Double) -> Double { let c = v / 255; return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let (hi, lo) = (max(lum(a), lum(b)), min(lum(a), lum(b)))
+        return (hi + 0.05) / (lo + 0.05)
+    }
     static func hairline(_ dark: Bool) -> NSColor { dark ? NSColor.white.withAlphaComponent(0.15) : NSColor.black.withAlphaComponent(0.12) }
     /// Typed text and row titles: full white on the dark glass (not `labelColor`'s 85%).
     static func ink(_ dark: Bool) -> NSColor { dark ? .white : .black }
@@ -195,7 +247,7 @@ final class SearchResultsView: NSView {
         }
         if let note, let rect = layout.note {
             let text = NSAttributedString(string: note.text, attributes: [
-                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: SpotlightLook.secondary(dark)])
             text.draw(at: NSPoint(x: rect.minX + (note.spins ? 26 : 2), y: rect.midY - text.size().height / 2))
         }
     }
@@ -206,7 +258,8 @@ final class SearchResultsView: NSView {
     private func draw(noteHeading g: Int, in rect: NSRect) {
         guard g < notes.results.count else { return }
         let group = notes.results[g].group
-        let tint: NSColor = group.session == true ? .systemYellow : .secondaryLabelColor
+        let dark = SpotlightLook.isDark(effectiveAppearance)
+        let tint: NSColor = group.session == true ? .systemYellow : SpotlightLook.secondary(dark)
         var x = rect.minX
         if let glyph = NSImage(systemSymbolName: "note.text", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .medium).applying(.init(paletteColors: [tint]))) {
@@ -217,13 +270,13 @@ final class SearchResultsView: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let text = NSMutableAttributedString(string: group.note, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: SpotlightLook.secondary(dark), .paragraphStyle: style])
         var tail: [String] = []
         if let first = group.first, !first.isEmpty, first != group.note { tail.append(first) }
         if !group.marks.isEmpty { tail.append(group.marks) }
         if !tail.isEmpty {
             text.append(NSAttributedString(string: "  " + tail.joined(separator: " · "), attributes: [
-                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.tertiaryLabelColor, .paragraphStyle: style]))
+                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: SpotlightLook.tertiary(dark), .paragraphStyle: style]))
         }
         text.draw(with: NSRect(x: x, y: rect.midY - 6, width: rect.maxX - x, height: 18),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -242,7 +295,7 @@ final class SearchResultsView: NSView {
         case .line(let g, let h):
             let hit = notes.results[g].group.hits[h]
             let number = NSAttributedString(string: "\(hit.line + 1)", attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor])
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular), .foregroundColor: SpotlightLook.tertiary(dark)])
             let numberWidth = ceil(number.size().width)
             number.draw(at: NSPoint(x: rect.maxX - 14 - numberWidth, y: rect.midY - number.size().height / 2))
             let title = NSMutableAttributedString(string: hit.text, attributes: [
@@ -320,21 +373,90 @@ final class SearchResultsView: NSView {
         // The only text: deck and slide number; the number survives a long deck name.
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingMiddle
-        let color = selected ? NSColor.labelColor : NSColor.secondaryLabelColor.withAlphaComponent(dim == 1 ? 0.9 : 0.6)
+        // The caption keeps its contrast in every tier: only the picture of a long shot is dimmed.
+        let color = selected ? SpotlightLook.ink(dark) : SpotlightLook.secondary(dark)
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13.2), .foregroundColor: color,
                                                          .paragraphStyle: style]
-        var caption = cell.caption
-        if hit.hidden == true, let eye = NSImage(systemSymbolName: "eye.slash", accessibilityDescription: "hidden")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
-                .applying(.init(paletteColors: [color]))) {
-            eye.draw(in: NSRect(x: caption.minX, y: caption.midY - eye.size.height / 2,
-                                width: eye.size.width, height: eye.size.height),
-                     from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            caption.origin.x += eye.size.width + 4
-            caption.size.width -= eye.size.width + 4
-        }
+        // A hidden slide is shown like any other (2026-12-12: „nu e relevant, arată-le oricum”).
+        let caption = cell.caption
         NSAttributedString(string: hit.caption, attributes: attributes)
             .draw(with: caption, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
+/// The panel's glass, held in Spotlight's **large, non-adaptive** variant at any height.
+///
+/// `NSGlassEffectView` picks its look by its own size: a view as low as the bare 56 pt
+/// field is "small" glass — clearer, and **adaptive**: over a white backdrop it turns
+/// white, and white text on it disappears (Victor, 2026-12-12). A tall view is the dark,
+/// steady glass Spotlight uses for the pill and the results alike (its SwiftUI material
+/// is the private `_glass(…size(.large)…adaptive(false))`; there is no public switch).
+/// So the glass here is never low: it is `minHeight` tall at least, hung from the panel's
+/// top edge, and what hangs below the panel is clipped away. Measured over black, grey,
+/// white, red, text and a photo: interior, top rim and side rims equal Spotlight's to
+/// the level.
+///
+/// **The bottom rim** is the one edge that glass does not have (it was cut, not ended):
+/// the cut shows a flat, weaker line — 126/126 where Spotlight has 153/175 over white,
+/// 63/63 for 80/92 over black, 99/99 for 121/139 over grey. Two hairlines **added** to it
+/// along the lower half of the outline (+22 on the inner device pixel, +39 on the outer)
+/// bring it within ±10 levels on all three. A second, upside-down glass for that edge was
+/// tried and dropped: two glass views over the same area darken the panel's lower half
+/// (94 → 72–85 over white), whether the second is given half the panel or a 1 pt band.
+@available(macOS 26.0, *)
+final class SteadyGlass: NSView {
+    static let minHeight: CGFloat = 260
+    private let glass = NSGlassEffectView()
+    private let rimInner = CAShapeLayer(), rimOuter = CAShapeLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        glass.cornerRadius = SpotlightLook.cornerRadius
+        glass.contentView = NSView()
+        addSubview(glass)
+        for (line, add) in [(rimInner, 22.0), (rimOuter, 39.0)] {
+            line.fillColor = nil
+            line.strokeColor = NSColor(white: add / 255, alpha: 1).cgColor
+            line.lineWidth = 0.5
+            line.compositingFilter = "plusL"
+            line.zPosition = 10
+            layer?.addSublayer(line)
+        }
+        layoutGlass()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        super.resizeSubviews(withOldSize: oldSize)
+        layoutGlass()
+    }
+
+    /// The lower half of the outline, `inset` in from the edge (y-up coordinates): down the
+    /// left side from mid-height, round the two bottom corners, up the right side.
+    static func lowerOutline(width w: CGFloat, height h: CGFloat, inset d: CGFloat) -> CGPath {
+        let r = min(SpotlightLook.cornerRadius, h / 2), top = max(h / 2, r)
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: d, y: top))
+        line.addLine(to: CGPoint(x: d, y: r))
+        line.addArc(center: CGPoint(x: r, y: r), radius: r - d, startAngle: .pi, endAngle: .pi * 1.5, clockwise: false)
+        line.addLine(to: CGPoint(x: w - r, y: d))
+        line.addArc(center: CGPoint(x: w - r, y: r), radius: r - d, startAngle: .pi * 1.5, endAngle: 0, clockwise: false)
+        line.addLine(to: CGPoint(x: w - d, y: top))
+        return line
+    }
+
+    private func layoutGlass() {
+        let w = bounds.width, h = bounds.height, tall = max(h, Self.minHeight)
+        guard w > 0, h > 0 else { return }
+        glass.frame = NSRect(x: 0, y: h - tall, width: w, height: tall)   // hung from the top edge
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        rimOuter.frame = bounds
+        rimInner.frame = bounds
+        rimOuter.path = Self.lowerOutline(width: w, height: h, inset: 0.25)
+        rimInner.path = Self.lowerOutline(width: w, height: h, inset: 0.75)
+        CATransaction.commit()
     }
 }
 
@@ -407,14 +529,17 @@ final class ModeBadge: NSView {
         let dark = SpotlightLook.isDark(effectiveAppearance)
         ctx.addPath(SpotlightLook.continuousPath(bounds, radius: bounds.height / 2))
         let plate = SpotlightLook.plate(dark)
-        ctx.setFillColor((lit ? NSColor.controlAccentColor : plate.withAlphaComponent(plate.alphaComponent * (hovering ? 1.2 : 0.6))).cgColor)
+        // Lit: the accent colour, darkened so the white key holds 4.5:1 on it. Unlit: no plate
+        // at all (one appears under the mouse), so the key reads against the glass itself.
+        let accent = SpotlightLook.badgeFill(accent: .controlAccentColor)
+        ctx.setFillColor((lit ? accent : plate.withAlphaComponent(hovering ? 0.12 : 0)).cgColor)
         ctx.fillPath()
         let side: CGFloat = 16
         let iconRect = NSRect(x: 8, y: (bounds.height - side) / 2, width: side, height: side)
         if let icon {
             var image = icon
             if iconIsSymbol {
-                let tint: NSColor = lit ? .white : category.mode == .mail ? NSColor(srgbRed: 0.92, green: 0.26, blue: 0.21, alpha: 1) : .secondaryLabelColor
+                let tint: NSColor = lit ? .white : category.mode == .mail ? NSColor(srgbRed: 0.92, green: 0.26, blue: 0.21, alpha: 1) : SpotlightLook.secondary(dark)
                 image = icon.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
                     .applying(.init(paletteColors: [tint]))) ?? icon
             }
@@ -426,7 +551,7 @@ final class ModeBadge: NSView {
         }
         let key = NSAttributedString(string: "⌘\(category.digit)", attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: lit ? NSColor.white : NSColor.secondaryLabelColor])
+            .foregroundColor: lit ? NSColor.white : SpotlightLook.secondary(dark)])
         key.draw(at: NSPoint(x: iconRect.maxX + 6, y: (bounds.height - key.size().height) / 2))
     }
 }
@@ -499,6 +624,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private let separator = NSView()
     private let glyph = NSImageView()
     private let knob = NSView()
+    private let wash = NSView()
+    /// The placeholder is a label of its own, not the field's: it is drawn plus-lighter, as Spotlight's is.
+    private let placeholderLabel = NSTextField(labelWithString: "")
+    private var plainBackground: PlainBackground?
     /// The selected app's icon at the field's right end, as Spotlight shows its top hit.
     private let topIcon = NSImageView()
     private let session: URLSession = {
@@ -541,9 +670,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         let content = NSView(frame: frame)
         content.autoresizingMask = [.width, .height]
         if #available(macOS 26.0, *), !plain {
-            let glass = NSGlassEffectView(frame: frame)
-            glass.cornerRadius = SpotlightLook.cornerRadius
-            glass.contentView = content
+            let glass = SteadyGlass(frame: frame)
             glass.autoresizingMask = [.width, .height]
             // Once the panel grows, the glass leaves a faint square-cornered halo
             // around its rounded shape: clip the window's content to that shape.
@@ -553,6 +680,14 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             clipper.layer?.cornerCurve = .continuous
             clipper.layer?.masksToBounds = true
             clipper.addSubview(glass)
+            // Spotlight's panel is 7 levels lighter once it shows results (22 vs 15 over black).
+            wash.wantsLayer = true
+            wash.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.03).cgColor
+            wash.frame = frame
+            wash.autoresizingMask = [.width, .height]
+            wash.isHidden = true
+            clipper.addSubview(wash)
+            clipper.addSubview(content)
             panel.contentView = clipper
         } else if !plain {
             let blur = NSVisualEffectView(frame: frame)
@@ -567,7 +702,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             panel.contentView = blur
         } else {
             let back = PlainBackground(frame: frame)
+            back.autoresizingMask = [.width, .height]
             back.addSubview(content)
+            plainBackground = back
             panel.contentView = back
         }
 
@@ -576,8 +713,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         header.autoresizingMask = [.width, .minYMargin]
         glyph.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: SpotlightLook.glyphPointSize, weight: .regular))
-        glyph.contentTintColor = .secondaryLabelColor
         glyph.imageScaling = .scaleNone
+        glyph.wantsLayer = true
         let c = SpotlightLook.glyphCentre
         glyph.frame = NSRect(x: c.x - 20, y: SearchLayout.fieldHeight - c.y - 20, width: 40, height: 40)
         field.font = SpotlightLook.queryFont
@@ -586,20 +723,25 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         field.focusRingType = .none
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingTail
-        field.placeholderAttributedString = NSAttributedString(string: Self.placeholder, attributes: [
-            .font: SpotlightLook.queryFont, .foregroundColor: NSColor.secondaryLabelColor])
         field.delegate = self
+        placeholderLabel.font = SpotlightLook.queryFont
+        placeholderLabel.lineBreakMode = .byTruncatingTail
+        placeholderLabel.wantsLayer = true
         let fieldHeight = ceil(field.intrinsicContentSize.height)
         field.frame = NSRect(x: SpotlightLook.queryLeft - 2, y: ((SearchLayout.fieldHeight - fieldHeight) / 2).rounded() + SpotlightLook.queryLift,
                              width: width - SpotlightLook.queryLeft - 62, height: fieldHeight)
         field.autoresizingMask = [.width]
+        placeholderLabel.frame = field.frame
+        placeholderLabel.autoresizingMask = [.width]
+        header.addSubview(placeholderLabel)
         topIcon.imageScaling = .scaleProportionallyUpOrDown
-        topIcon.frame = NSRect(x: 607 - 16, y: SearchLayout.fieldHeight - 28.5 - 16, width: 32, height: 32)
+        topIcon.frame = NSRect(x: 0, y: SearchLayout.fieldHeight - 28.5 - 16, width: 32, height: 32)   // x: after the badges are placed
         topIcon.autoresizingMask = [.minXMargin]
         topIcon.isHidden = true
         header.addSubview(topIcon)
         // Gmail ⌘1, VS Code ⌘2 — always there, left of the top hit's icon slot.
-        var right = SearchLayout.width - 62
+        // Flush with the field's right inset; the top hit's icon, when there is one, sits just left of them.
+        var right = SearchLayout.width - SearchLayout.contentInset
         for category in SearchMode.badges.reversed() {
             let badge = ModeBadge(category: category)
             badge.onClick = { [weak self] in _ = self?.pressed(digit: category.digit) }
@@ -609,6 +751,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             header.addSubview(badge)
             badges.insert(badge, at: 0)
         }
+        topIcon.frame.origin.x = right - 2 - topIcon.frame.width
         panel.onCommandDigit = { [weak self] digit in self?.pressed(digit: digit) ?? false }
         header.addSubview(glyph)
         header.addSubview(field)
@@ -651,17 +794,21 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// The render's stand-in for the glass: Spotlight's measured fill and rim.
+    /// The render's stand-in for the glass: the interior Spotlight's glass has over a
+    /// solid backdrop of `backdrop` grey (`SpotlightLook.interior`), and its rim.
     private final class PlainBackground: NSView {
+        var backdrop: Double = 10 { didSet { needsDisplay = true } }
+        var expanded = false { didSet { needsDisplay = true } }
         override func draw(_ dirtyRect: NSRect) {
             guard let ctx = NSGraphicsContext.current?.cgContext else { return }
             let dark = SpotlightLook.isDark(effectiveAppearance)
             let path = SpotlightLook.continuousPath(bounds.insetBy(dx: 0.5, dy: 0.5), radius: SpotlightLook.cornerRadius)
+            let interior = SpotlightLook.interior(overBackdrop: backdrop, expanded: expanded) / 255
             ctx.addPath(path)
-            ctx.setFillColor((dark ? NSColor(white: 0.085, alpha: 1) : NSColor(white: 0.93, alpha: 1)).cgColor)
+            ctx.setFillColor((dark ? NSColor(white: interior, alpha: 1) : NSColor(white: 0.93, alpha: 1)).cgColor)
             ctx.fillPath()
             ctx.addPath(path)
-            ctx.setStrokeColor((dark ? NSColor(white: 0.38, alpha: 1) : NSColor(white: 1, alpha: 1)).cgColor)
+            ctx.setStrokeColor((dark ? NSColor(white: min(1, interior + 0.3), alpha: 1) : NSColor(white: 1, alpha: 1)).cgColor)
             ctx.setLineWidth(1)
             ctx.strokePath()
         }
@@ -669,6 +816,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
 
     private func fit() {
         separator.isHidden = results.contentHeight == 0
+        wash.isHidden = results.contentHeight == 0
+        plainBackground?.expanded = results.contentHeight > 0
+        placeholderLabel.isHidden = !field.stringValue.isEmpty
         separator.layer?.backgroundColor = SpotlightLook.hairline(SpotlightLook.isDark(panel.effectiveAppearance)).cgColor
         panel.setFrame(placement.frame(results: results.contentHeight), display: true)
         let dark = SpotlightLook.isDark(panel.effectiveAppearance)
@@ -757,6 +907,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         fit()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = SpotlightLook.caret(SpotlightLook.isDark(panel.effectiveAppearance))
         if !typed.isEmpty { field.currentEditor()?.selectedRange = NSRange(location: (typed as NSString).length, length: 0); search() }
         overlayInfo("🔍 Victor Search: open (\(source)) on \(screen?.localizedName ?? "?"), "
                     + (panel.isKeyWindow ? "has the keyboard" : "did NOT get the keyboard"))
@@ -843,13 +994,31 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         let symbol = category.flatMap { $0.badge ? nil : $0.symbol }
         glyph.image = NSImage(systemSymbolName: symbol ?? "magnifyingglass", accessibilityDescription: category?.title)?
             .withSymbolConfiguration(.init(pointSize: symbol == nil ? SpotlightLook.glyphPointSize : 21, weight: .regular))
-        glyph.contentTintColor = symbol == nil ? .secondaryLabelColor : .controlAccentColor
-        field.placeholderAttributedString = NSAttributedString(string: category.map { "Search \($0.title)" } ?? Self.placeholder, attributes: [
-            .font: SpotlightLook.queryFont, .foregroundColor: NSColor.secondaryLabelColor])
+        placeholderLabel.stringValue = category.map { "Search \($0.title)" } ?? Self.placeholder
+        showDim()
         for badge in badges { badge.lit = badge.category.mode == mode }
         var frame = field.frame
-        frame.size.width = (badges.first?.frame.minX ?? SearchLayout.width - 62) - 8 - frame.minX
+        // Always short of the top hit's slot, so typed text never runs under the icon when it appears.
+        frame.size.width = topIcon.frame.minX - 8 - frame.minX
         field.frame = frame
+        placeholderLabel.frame = frame
+    }
+
+    /// The placeholder and the magnifier, the way Spotlight draws them: **added** to the
+    /// glass (interior + 124), so they stay readable whatever shows through — 139 over a
+    /// black backdrop, 218 over a white one. Light appearance: plain secondary ink.
+    private func showDim() {
+        let dark = SpotlightLook.isDark(panel.effectiveAppearance)
+        let slidesSymbol = mode.category.map { !$0.badge } ?? false
+        for layer in [glyph.layer, placeholderLabel.layer] { layer?.compositingFilter = dark ? "plusL" : nil }
+        placeholderLabel.textColor = dark ? SpotlightLook.additiveGrey : SpotlightLook.secondary(false)
+        if slidesSymbol {
+            glyph.layer?.compositingFilter = nil
+            glyph.contentTintColor = .controlAccentColor
+        } else {
+            glyph.contentTintColor = dark ? SpotlightLook.additiveGrey : SpotlightLook.secondary(false)
+        }
+        placeholderLabel.isHidden = !field.stringValue.isEmpty
     }
 
     // MARK: Results
@@ -899,7 +1068,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         }
     }
 
-    func controlTextDidChange(_ obj: Notification) { search() }
+    func controlTextDidChange(_ obj: Notification) {
+        placeholderLabel.isHidden = !field.stringValue.isEmpty
+        search()
+    }
 
     /// Apps at once; notes and slides, each from its own source and in parallel,
     /// 150 ms after the last key — what an older query answers is dropped. A
@@ -1040,19 +1212,24 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// pictures are in (30 s at most). `state` "loading" pins the "Loading
     /// semantic search…" line, "apps" leaves the slides out.
     static func render(query: String, dark: Bool, state: String?, mode: SearchMode = .all, out: String) {
+        // `state` may carry several words, comma-separated: apps | nonotes | loading | backdrop=<0…255>
+        // (the grey of the backdrop the stand-in glass is drawn as lying over; 10 by default).
+        let words = (state ?? "").split(separator: ",").map(String.init)
+        let backdrop = words.compactMap { $0.hasPrefix("backdrop=") ? Double($0.dropFirst(9)) : nil }.first.map { max(0, min(255, $0)) } ?? 10
         let it = VictorSearchPanel(plain: true)
         renders.append(it)
         it.panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         it.panel.hasShadow = false
+        it.plainBackground?.backdrop = backdrop
         it.placement = SearchPlacement(x: -30000, top: -20000, room: 2400)
         Self.refreshApps()
         it.fit()
         it.panel.orderFrontRegardless()
         it.field.stringValue = query
         it.panel.makeFirstResponder(nil)   // else the text shows selected
-        if state == "loading" { it.forcedNote = .semanticLoading }
-        if state == "apps" { it.slidesOff = true; it.notesOff = true }
-        if state == "nonotes" { it.notesOff = true }
+        if words.contains("loading") { it.forcedNote = .semanticLoading }
+        if words.contains("apps") { it.slidesOff = true; it.notesOff = true }
+        if words.contains("nonotes") { it.notesOff = true }
         it.mode = mode
         it.showMode()
         if !query.isEmpty || mode != .all { it.search() }   // a category draws its own state even with nothing typed
