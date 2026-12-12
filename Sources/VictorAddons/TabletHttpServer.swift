@@ -39,7 +39,7 @@ class TabletHttpServer {
     /// `chrome://extensions` — a page no extension, and no agent, can click.
     case chromeExtensionReload
     /// ⌥Tab's strip, driven one step at a time without the keyboard:
-    /// `?do=tab|shift-tab|close|release|esc`, or nothing for the state alone.
+    /// `?do=tab|tab-outside|shift-tab|close|release|esc`, or nothing for the state alone.
     case testTabSwitcher(String)
         case testTranscriptionStart
         case testState

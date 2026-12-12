@@ -13,10 +13,13 @@ import AppKit
 /// address bar, a `chrome://` page or a PDF. The tap sees the key before Chrome
 /// does, wherever the focus is.
 ///
-/// **When it steps aside.** No extension on the line, a Chrome that is not
-/// Victor's (Playwright, another profile — the extension reports its own
-/// windows unfocused), or fewer than two tabs: the key goes through untouched
-/// and Chrome does its own ⌥Tab.
+/// **It works from any app.** With Victor's Chrome in front it is ⌘Tab among
+/// its tabs; from anywhere else — another app, or a Chrome that is not his
+/// (Playwright, another profile: the extension reports its own windows
+/// unfocused) — it starts on Chrome's current tab and brings Chrome forward.
+///
+/// **When it steps aside.** No extension on the line (Chrome not running), or
+/// Chrome in front with a single tab: the key goes through untouched.
 final class ChromeTabSwitcher {
     private let lock = NSLock()
     private var policy = ChromeTabSwitcherPolicy()
@@ -75,7 +78,7 @@ final class ChromeTabSwitcher {
             held: flags.contains(.maskAlternate),
             shift: flags.contains(.maskShift),
             otherModifiers: flags.contains(.maskCommand) || flags.contains(.maskControl),
-            eligible: chromeFocused && frontmostBundleId == OfficialChrome.bundleID,
+            chromeInFront: chromeFocused && frontmostBundleId == OfficialChrome.bundleID,
             snapshot: snapshot)
         lock.unlock()
         run(result.effects)
@@ -108,12 +111,12 @@ final class ChromeTabSwitcher {
         lock.lock()
         var effects: [ChromeTabSwitcherPolicy.Effect] = []
         switch action {
-        case "tab", "shift-tab":
+        case "tab", "shift-tab", "tab-outside":
             effects = policy.keyDown(ChromeTabSwitcherPolicy.tab, held: true, shift: action == "shift-tab",
-                                     otherModifiers: false, eligible: true, snapshot: snapshot).effects
+                                     otherModifiers: false, chromeInFront: action != "tab-outside", snapshot: snapshot).effects
         case "close":
             effects = policy.keyDown(ChromeTabSwitcherPolicy.w, held: true, shift: false,
-                                     otherModifiers: false, eligible: true, snapshot: snapshot).effects
+                                     otherModifiers: false, chromeInFront: true, snapshot: snapshot).effects
         case "release": effects = policy.modifierReleased()
         case "esc": effects = policy.end()
         default: break
@@ -192,6 +195,13 @@ final class ChromeTabSwitcher {
                 DispatchQueue.main.async { [weak self] in self?.overlay.hide() }
             case .activate(let id):
                 bridge?.sendTabCommand("tab-activate", id: id)
+                // The extension focuses the tab's window, which brings Chrome
+                // forward by itself; this is the belt for a gesture that began
+                // in another app. Off the main thread: with several Chromes
+                // running, telling Victor's apart reads a process's argv.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    OfficialChrome.runningApp()?.activate(options: [])
+                }
             case .close(let id):
                 bridge?.sendTabCommand("tab-close", id: id)
             }

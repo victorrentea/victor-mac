@@ -10,17 +10,17 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
     private func tabs(_ n: Int) -> [P.Tab] { (1...n).map { P.Tab(id: $0, title: "t\($0)", icon: nil) } }
 
     private func press(_ p: inout P, _ key: Int = P.tab, held: Bool = true, shift: Bool = false,
-                       other: Bool = false, eligible: Bool = true, snapshot: [P.Tab]? = nil)
+                       other: Bool = false, inFront: Bool = true, snapshot: [P.Tab]? = nil)
         -> (swallow: Bool, effects: [P.Effect]) {
-        p.keyDown(key, held: held, shift: shift, otherModifiers: other, eligible: eligible,
+        p.keyDown(key, held: held, shift: shift, otherModifiers: other, chromeInFront: inFront,
                   snapshot: snapshot ?? tabs(4))
     }
 
     // MARK: when it steps aside
 
-    func testLeavesTheKeyAloneOutsideChromeOrWithoutTabs() {
+    func testLeavesTheKeyAloneWithoutTabs() {
         var p = P()
-        XCTAssertFalse(press(&p, eligible: false).swallow)
+        XCTAssertFalse(press(&p, inFront: false, snapshot: []).swallow, "no extension on the line")
         XCTAssertFalse(press(&p, snapshot: tabs(1)).swallow)
         XCTAssertFalse(press(&p, snapshot: []).swallow)
         XCTAssertFalse(press(&p, held: false).swallow, "a plain Tab")
@@ -40,6 +40,30 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         XCTAssertEqual(p.modifierReleased(), [.activate(2), .hide])
         XCTAssertEqual(p.revealDue(), [], "the timer of a finished gesture draws nothing")
         XCTAssertFalse(p.isActive)
+    }
+
+    // MARK: from another app
+
+    /// Seen from Terminal, Chrome's current tab is the most recent *other*
+    /// thing: a quick ⌥Tab goes back to it, bringing Chrome forward.
+    func testFromAnotherAppAQuickPressGoesToChromesCurrentTab() {
+        var p = P()
+        XCTAssertTrue(press(&p, inFront: false).swallow)
+        XCTAssertEqual(p.modifierReleased(), [.activate(1), .hide])
+    }
+
+    func testFromAnotherAppTheStripOpensOnTheCurrentTabAndWalksFromThere() {
+        var p = P()
+        _ = press(&p, inFront: false)
+        XCTAssertEqual(p.revealDue(), [.show(tabs: tabs(4), index: 0)])
+        XCTAssertEqual(press(&p, inFront: false).effects, [.show(tabs: tabs(4), index: 1)])
+        XCTAssertEqual(p.modifierReleased(), [.activate(2), .hide])
+    }
+
+    func testFromAnotherAppOneTabIsEnough() {
+        var p = P()
+        XCTAssertTrue(press(&p, inFront: false, snapshot: tabs(1)).swallow)
+        XCTAssertEqual(p.modifierReleased(), [.activate(1), .hide])
     }
 
     // MARK: walking

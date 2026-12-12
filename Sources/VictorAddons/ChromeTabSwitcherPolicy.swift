@@ -45,24 +45,34 @@ struct ChromeTabSwitcherPolicy {
     private(set) var revealed = false
     /// The tab that was in front when the gesture began — releasing on it goes
     /// nowhere. An id rather than "index 0", because ⌥W can close it.
-    private var origin = -1
+    /// `nowhere` when the gesture began in another app: every cell is a move.
+    private var origin = nowhere
+    private static let nowhere = -1
 
     var isActive: Bool { !tabs.isEmpty }
 
     /// A key went down. `held` = ⌥ is down (the gesture's modifier — it was ⌃
     /// for its first hour, 2026-12-12; Victor: *"poate fi opt-tab, nu ctrl-tab?"*).
-    /// `eligible` = our Chrome is the app in front and its
-    /// extension is on the line; `snapshot` = its latest list, most recent first.
+    /// `snapshot` = the extension's latest list, most recent first — empty when
+    /// it is not on the line. `chromeInFront` = our Chrome is the app in front.
     /// Returns whether the key is swallowed.
+    ///
+    /// **From another app the gesture starts on Chrome's current tab**, not on
+    /// the one before it (Victor, 2026-12-12: *"ar putea merge opt-tab și când
+    /// Chrome nu are focus?"*). Seen from Terminal, the tab showing in Chrome
+    /// *is* the most recent other thing — the way ⌘Tab's first stop is the app
+    /// you just left — so a quick ⌥Tab means "back to Chrome, where I was", and
+    /// releasing on that first cell goes there instead of nowhere.
     mutating func keyDown(_ key: Int, held: Bool, shift: Bool, otherModifiers: Bool,
-                          eligible: Bool, snapshot: [Tab]) -> (swallow: Bool, effects: [Effect]) {
+                          chromeInFront: Bool, snapshot: [Tab]) -> (swallow: Bool, effects: [Effect]) {
         guard isActive else {
-            guard key == Self.tab, held, !otherModifiers, eligible, snapshot.count >= 2 else {
+            guard key == Self.tab, held, !otherModifiers,
+                  snapshot.count >= (chromeInFront ? 2 : 1) else {
                 return (false, [])
             }
             tabs = Array(snapshot.prefix(Self.limit))
-            origin = tabs[0].id
-            index = shift ? tabs.count - 1 : 1
+            origin = chromeInFront ? tabs[0].id : Self.nowhere
+            index = shift ? tabs.count - 1 : (chromeInFront ? 1 : 0)
             revealed = false
             return (true, [.armReveal])
         }
