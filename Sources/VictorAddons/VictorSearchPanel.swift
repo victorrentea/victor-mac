@@ -699,9 +699,22 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// What the HTTP hook answers.
     var stateJSON: String {
         let f = panel.frame
-        return "{\"open\":\(isOpen),\"key\":\(hasKeyboard),\"mode\":\"\(mode.rawValue)\",\"apps\":\(appHits.count),"
-            + "\"notes\":\(results.notes.items.count),\"noteGroups\":\(results.notes.results.count),\"notesFrom\":\"\(noteSource)\",\"notesMs\":\(noteMillis),\"slides\":\(slideHits.count),"
-            + "\"frame\":[\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))]}"
+        // What is selected, in words: a test reads this before it presses Return.
+        var selected = "none"
+        switch results.selection {
+        case .app(let i)? where i < results.apps.count: selected = "app:\(results.apps[i].app.name)"
+        case .note(let i)? where i < results.notes.items.count: selected = "note:\(i)"
+        case .slide(let i)? where i < results.slides.count: selected = "slide:\(i):\(results.slides[i].caption)"
+        default: break
+        }
+        let state: [String: Any] = [
+            "open": isOpen, "key": hasKeyboard, "mode": mode.rawValue, "query": field.stringValue, "selection": selected,
+            "apps": appHits.count, "notes": results.notes.items.count, "noteGroups": results.notes.results.count,
+            "notesFrom": noteSource, "notesMs": noteMillis, "slides": slideHits.count,
+            "note": results.note?.text ?? "",   // the quiet line under the results, as drawn
+            "frame": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)],
+        ]
+        return (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
     /// `typed` / `mode` (tests, with `.open`): what to type and which category,
