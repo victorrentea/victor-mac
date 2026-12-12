@@ -232,7 +232,7 @@ final class SearchResultsView: NSView {
 
     static func color(_ tier: Int) -> NSColor { tier == 3 ? .systemGreen : tier == 2 ? .systemOrange : .systemGray }
 
-    /// ●●○ Maybe: as many dots lit, in the tier's colour, as the tier is good.
+    /// ●●○: as many dots lit, in the tier's colour, as the tier is good.
     private func draw(header tier: Int, in rect: NSRect) {
         let dot: CGFloat = 7
         var x = rect.minX + 1
@@ -241,16 +241,22 @@ final class SearchResultsView: NSView {
             NSBezierPath(ovalIn: NSRect(x: x, y: rect.midY - dot / 2, width: dot, height: dot)).fill()
             x += dot + 3
         }
-        let label = NSAttributedString(string: SlideSearch.tierName(tier), attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor])
-        label.draw(at: NSPoint(x: x + 5, y: rect.midY - label.size().height / 2))
+        // No words (Victor: the names were noise): the dots grade the group, a hairline separates it.
+        NSColor.separatorColor.setFill()
+        NSRect(x: x + 5, y: rect.midY - 0.5, width: rect.maxX - x - 5, height: 1).fill(using: .sourceOver)
     }
 
     private func draw(_ cell: SearchLayout.Cell, index: Int, dark: Bool) {
         let hit = cell.hit, rect = cell.thumb
         let selected = selection == .slide(index), hovered = self.hovered == .slide(index)
-        if selected { fillPlate(layout.highlight(slide: index), radius: 12, dark: dark) }
-        else if hovered { fillPlate(layout.highlight(slide: index), radius: 12, dark: dark, strength: 0.45) }
+        if selected {
+            // The grey plate alone was hard to find among bright thumbnails: an accent ring says which one.
+            fillPlate(layout.highlight(slide: index), radius: 12, dark: dark, strength: 1.6)
+            let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -2.5, dy: -2.5), xRadius: 8, yRadius: 8)
+            ring.lineWidth = 3
+            NSColor.controlAccentColor.setStroke()
+            ring.stroke()
+        } else if hovered { fillPlate(layout.highlight(slide: index), radius: 12, dark: dark, strength: 0.45) }
         let dim: CGFloat = hit.tier == 1 && !selected && !hovered ? 0.7 : 1
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).addClip()

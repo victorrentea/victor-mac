@@ -331,7 +331,7 @@ struct SearchLayout: Equatable {
     static let contentInset: CGFloat = 20
     static let columns = 3, gap: CGFloat = 12
     static let thumb = CGSize(width: 192, height: 108)
-    static let captionHeight: CGFloat = 21, headerHeight: CGFloat = 26, noteHeight: CGFloat = 36
+    static let captionHeight: CGFloat = 21, headerHeight: CGFloat = 16, noteHeight: CGFloat = 36
 
     struct Cell: Equatable { let hit: SlideHit; let thumb: CGRect; let caption: CGRect }
     struct Header: Equatable { let tier: Int; let rect: CGRect }
