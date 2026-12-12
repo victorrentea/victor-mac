@@ -140,6 +140,20 @@ struct ChromeTabSwitcherPolicy {
         return [.close(closed), .show(tabs: tabs, index: index)]
     }
 
+    /// Which cell of `old` was closed to give `new` — the strip animates that
+    /// one out. `nil` when `new` is anything but "`old` minus one cell, with at
+    /// most one tab joined at the end": a different list is simply redrawn.
+    static func closedIndex(from old: [Tab], to new: [Tab]) -> Int? {
+        guard !old.isEmpty, new.count == old.count || new.count == old.count - 1 else { return nil }
+        let kept = Array(new.prefix(old.count - 1)).map(\.id)
+        guard kept.count == old.count - 1 else { return nil }
+        return old.indices.first { i in
+            var ids = old.map(\.id)
+            ids.remove(at: i)
+            return ids == kept
+        }
+    }
+
     /// Give up without going anywhere.
     mutating func end() -> [Effect] {
         guard isActive else { return [] }

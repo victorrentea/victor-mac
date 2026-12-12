@@ -167,7 +167,24 @@ final class ChromeTabSwitcherOverlay {
     /// `thumbs`: base64 JPEG by tab id, for the tabs that have one.
     func show(tabs: [ChromeTabSwitcherPolicy.Tab], thumbs: [Int: String], index: Int, forTest: Bool = false) {
         if panel == nil || tabs != shown {
+            // A tab closed from the strip: its cell is swept out to the left,
+            // the ones after it close the gap, and the tab that joins comes in
+            // from the right edge (Victor, 2026-12-13: *"o mică animație când
+            // închid un tab așa, să swipe la stânga și să intre altul din
+            // latura dreaptă"*). Any other change of list is just redrawn.
+            let closed = panel == nil ? nil : ChromeTabSwitcherPolicy.closedIndex(from: shown, to: tabs)
+            let ghost = closed.flatMap { i -> (image: NSImage, frame: NSRect)? in
+                let cell = cells[i]
+                cell.close.isHidden = true
+                guard let rep = cell.bitmapImageRepForCachingDisplay(in: cell.bounds) else { return nil }
+                cell.cacheDisplay(in: cell.bounds, to: rep)
+                let image = NSImage(size: cell.bounds.size)
+                image.addRepresentation(rep)
+                return (image, cell.frame)
+            }
+            let oldWidth = panel?.frame.width ?? 0
             build(tabs, thumbs: thumbs, forTest: forTest)
+            if let closed, let ghost { animateClose(at: closed, ghost: ghost, oldWidth: oldWidth) }
         } else if thumbs != shownThumbs {
             // A picture arrived for a strip that is up: swap it in place.
             shownThumbs = thumbs
@@ -244,6 +261,36 @@ final class ChromeTabSwitcherOverlay {
         let frame = screen.frame
         panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2,
                               width: size.width, height: size.height), display: true)
+    }
+
+    /// The cells are already at their final places (`build`): put the ones from
+    /// the closed cell onwards back one place to the right — the last of them,
+    /// the newcomer, thereby starts outside the bar, which clips it — and let
+    /// them glide home while a picture of the closed cell leaves to the left.
+    private func animateClose(at closed: Int, ghost: (image: NSImage, frame: NSRect), oldWidth: CGFloat) {
+        guard let glass = panel?.contentView else { return }
+        // The bar is centred, so when it got narrower (nothing joined) every
+        // old position sits half the difference further left in the new one.
+        let shift = (oldWidth - glass.bounds.width) / 2
+        let ghostView = NSImageView(frame: ghost.frame.offsetBy(dx: -shift, dy: 0))
+        ghostView.image = ghost.image
+        ghostView.imageScaling = .scaleAxesIndependently
+        glass.addSubview(ghostView, positioned: .below, relativeTo: cells.first)
+
+        let step = ghost.frame.width
+        let moving = cells.filter { $0.index >= closed }
+        let home = moving.map(\.frame)
+        for cell in moving { cell.frame = cell.frame.offsetBy(dx: step, dy: 0) }
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            for (cell, frame) in zip(moving, home) { cell.animator().frame = frame }
+            ghostView.animator().frame = ghostView.frame.offsetBy(dx: -step * 0.6, dy: 0)
+            ghostView.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated { ghostView.removeFromSuperview() }
+        })
     }
 
     private func image(base64: String) -> NSImage? {

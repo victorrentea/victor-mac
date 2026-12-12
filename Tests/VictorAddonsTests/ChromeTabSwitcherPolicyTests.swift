@@ -189,6 +189,18 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         XCTAssertEqual(p.modifierReleased(), [.activate(3), .hide])
     }
 
+    /// What the strip animates: only "one cell gone, at most one joined at the end".
+    func testClosedIndexRecognisesACloseAndNothingElse() {
+        let t = tabs(6)
+        XCTAssertEqual(P.closedIndex(from: Array(t[0...3]), to: [t[0], t[2], t[3]]), 1, "closed, nothing joined")
+        XCTAssertEqual(P.closedIndex(from: Array(t[0...3]), to: [t[0], t[2], t[3], t[4]]), 1, "closed, one joined")
+        XCTAssertEqual(P.closedIndex(from: Array(t[0...3]), to: [t[0], t[1], t[2], t[4]]), 3, "the last one")
+        XCTAssertEqual(P.closedIndex(from: Array(t[0...3]), to: [t[1], t[2], t[3]]), 0)
+        XCTAssertNil(P.closedIndex(from: Array(t[0...3]), to: Array(t[0...3]).reversed()))
+        XCTAssertNil(P.closedIndex(from: Array(t[0...3]), to: [t[0], t[1]]), "two gone")
+        XCTAssertNil(P.closedIndex(from: [], to: []))
+    }
+
     // MARK: the mouse
 
     func testHoverSelectsAndClickCommits() {
