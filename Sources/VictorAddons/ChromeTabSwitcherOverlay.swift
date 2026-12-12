@@ -19,13 +19,14 @@ import AppKit
 @MainActor
 final class ChromeTabSwitcherOverlay {
 
-    /// A cell's widest: eight of these fit a 16" Retina; on a narrower screen
-    /// they shrink together (`build`).
-    private static let maxThumbWidth: CGFloat = 208
+    /// A cell's widest. Five of these are wider than the built-in Retina, so
+    /// there they shrink together to fill it (`build`); this is the cap for a
+    /// big external screen, where "as wide as fits" would be a billboard.
+    private static let maxThumbWidth: CGFloat = 340
     /// Height over width of the picture's frame — a browser window's top part.
     private static let thumbAspect: CGFloat = 0.62
     private static let inset: CGFloat = 8          // plate around the picture
-    private static let titleRow: CGFloat = 24
+    private static let titleRow: CGFloat = 28
     private static let padding: CGFloat = 14
 
     private final class StripPanel: NSPanel {
@@ -60,7 +61,7 @@ final class ChromeTabSwitcherOverlay {
             } else {
                 NSColor(white: 1, alpha: 0.08).setFill()
                 frame.fill()
-                let side = min(56, bounds.height * 0.5)
+                let side = min(88, bounds.height * 0.5)
                 favicon?.draw(in: NSRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2,
                                          width: side, height: side))
             }
@@ -87,11 +88,11 @@ final class ChromeTabSwitcherOverlay {
             thumb.frame = NSRect(x: inset, y: row + 2, width: frame.width - inset * 2,
                                  height: frame.height - row - 2 - inset)
             favicon.imageScaling = .scaleProportionallyUpOrDown
-            favicon.frame = NSRect(x: inset + 1, y: 5, width: 16, height: 16)
-            label.font = .systemFont(ofSize: 11, weight: .medium)
+            favicon.frame = NSRect(x: inset + 1, y: 6, width: 18, height: 18)
+            label.font = .systemFont(ofSize: 13, weight: .medium)
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
-            label.frame = NSRect(x: inset + 22, y: 5, width: frame.width - inset * 2 - 22, height: 16)
+            label.frame = NSRect(x: inset + 25, y: 6, width: frame.width - inset * 2 - 25, height: 18)
             addSubview(thumb); addSubview(favicon); addSubview(label)
         }
         required init?(coder: NSCoder) { fatalError() }

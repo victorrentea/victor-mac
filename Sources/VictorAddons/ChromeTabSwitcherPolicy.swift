@@ -29,8 +29,9 @@ struct ChromeTabSwitcherPolicy {
         case close(Int)
     }
 
-    /// Victor, 2026-12-12: twelve was fine, "even smaller" better.
-    static let limit = 8
+    /// Victor, 2026-12-12: twelve was fine, "even smaller" better; then, with
+    /// thumbnails in: *"lasă doar 5 taburi, mai mari"*.
+    static let limit = 5
     /// How long ⌥ must stay down before the strip is drawn.
     static let revealDelay: TimeInterval = 0.15
 
