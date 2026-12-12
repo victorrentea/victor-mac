@@ -26,7 +26,9 @@ final class ChromeTabSwitcherOverlay {
     /// Height over width of the picture's frame — a browser window's top part.
     private static let thumbAspect: CGFloat = 0.62
     private static let inset: CGFloat = 8          // plate around the picture
-    private static let titleRow: CGFloat = 28
+    /// Favicon 36 pt, title 26 pt — doubled on 2026-12-12 (Victor: *"mărește cu
+    /// 100% mărimea rândului de text de sub + faviconul"*).
+    private static let titleRow: CGFloat = 50
     private static let padding: CGFloat = 14
 
     private final class StripPanel: NSPanel {
@@ -88,11 +90,11 @@ final class ChromeTabSwitcherOverlay {
             thumb.frame = NSRect(x: inset, y: row + 2, width: frame.width - inset * 2,
                                  height: frame.height - row - 2 - inset)
             favicon.imageScaling = .scaleProportionallyUpOrDown
-            favicon.frame = NSRect(x: inset + 1, y: 6, width: 18, height: 18)
-            label.font = .systemFont(ofSize: 13, weight: .medium)
+            favicon.frame = NSRect(x: inset + 1, y: 8, width: 36, height: 36)
+            label.font = .systemFont(ofSize: 26, weight: .medium)
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
-            label.frame = NSRect(x: inset + 25, y: 6, width: frame.width - inset * 2 - 25, height: 18)
+            label.frame = NSRect(x: inset + 46, y: 9, width: frame.width - inset * 2 - 46, height: 34)
             addSubview(thumb); addSubview(favicon); addSubview(label)
         }
         required init?(coder: NSCoder) { fatalError() }
