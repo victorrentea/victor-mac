@@ -167,6 +167,10 @@ class EventTapManager {
     /// Prompts tab.
     var onSendSelectionAsPrompt: (() -> Void)?
 
+    /// ⌃Tab in Chrome → the recently-used-tabs strip. Asked synchronously, on
+    /// this tap's thread, whether a key is its own (`ChromeTabSwitcher`).
+    var chromeTabSwitcher: ChromeTabSwitcher?
+
     // MARK: ⌘⇧V — the clipboard history bezel (`ClipboardHistoryOverlay`)
     //
     // The whole gesture is driven from here rather than from a key window,
@@ -733,8 +737,18 @@ private let VK_I: CGKeyCode = 0x22
             }
         }
 
+        // ⌃Tab in Chrome, and every key while its strip is up. First in line:
+        // for the length of that hold the keyboard means one thing.
+        if type == .keyDown || type == .keyUp, let switcher = chromeTabSwitcher,
+           switcher.key(down: type == .keyDown,
+                        keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)),
+                        flags: event.flags, frontmostBundleId: currentFrontmost()?.bundleId) {
+            return nil
+        }
+
         if type == .flagsChanged {
             let flags = event.flags
+            chromeTabSwitcher?.flagsChanged(control: flags.contains(.maskControl))
             let hasOpt = flags.contains(.maskAlternate)
             let hasShift = flags.contains(.maskShift)
             let hasCmdFlag = flags.contains(.maskCommand)

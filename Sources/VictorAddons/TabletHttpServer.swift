@@ -38,6 +38,9 @@ class TabletHttpServer {
     /// `victor-chrome/victor-addons/` takes effect without anyone opening
     /// `chrome://extensions` — a page no extension, and no agent, can click.
     case chromeExtensionReload
+    /// ⌃Tab's strip, driven one step at a time without the keyboard:
+    /// `?do=tab|shift-tab|close|release|esc`, or nothing for the state alone.
+    case testTabSwitcher(String)
         case testTranscriptionStart
         case testState
 case testTerminalFont
@@ -350,6 +353,7 @@ case testTerminalFont
     var onTestOpenOnMouseScreen: ((String) -> Void)?
     /// Returns false when no extension on the bridge can reload itself yet.
     var onChromeExtensionReload: (() -> Bool)?
+    var onTestTabSwitcher: ((String) -> String)?
     var onTestTranscriptionStart: (() -> Void)?
     var onTestState: (() -> String)?
     var onTestAudioPlaying: (() -> String)?
@@ -692,6 +696,9 @@ case testTerminalFont
                 let asked = self.onChromeExtensionReload?() ?? false
                 body = "{\"asked\":\(asked)}"
                 if !asked { statusCode = 503 }
+            case .testTabSwitcher(let action):
+                contentType = "application/json"
+                body = self.onTestTabSwitcher?(action) ?? "{}"
             case .testTranscriptionStart:
                 self.onTestTranscriptionStart?()
             case .testTerminalFont:
@@ -1556,6 +1563,8 @@ case testTerminalFont
             return .testChromeWindows
         case "/chrome/extension/reload":
             return .chromeExtensionReload
+        case "/test/tab-switcher":
+            return .testTabSwitcher(queryItems.first(where: { $0.name == "do" })?.value ?? "")
         case "/test/open-mouse":
             if let url = HttpAccessPolicy.webURL(queryItems.first(where: { $0.name == "url" })?.value) {
                 return .testOpenOnMouseScreen(url)

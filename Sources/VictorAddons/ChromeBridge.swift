@@ -39,6 +39,12 @@ final class ChromeBridge {
     /// How many tabs each client last said are making sound (`audible`). A
     /// client that never reported is absent — "unknown", not "silent".
     private var audibleTabs: [UUID: Int] = [:]
+    /// ⌃Tab (`ChromeTabSwitcher`): the extension's recently used tabs, pushed on
+    /// every change, and whether one of its windows has Chrome's focus. Called
+    /// on `queue`; an empty list when the client that sent them goes away.
+    var onTabs: (([ChromeTabSwitcherPolicy.Tab], Bool) -> Void)?
+    /// Which client the tabs came from, to forget them when it leaves.
+    private var tabsClient: UUID?
     private var keepAliveTimer: DispatchSourceTimer?
     /// Pending `caret` requests by id. Queue only.
     private var caretWaiters: [Int: CaretWaiter] = [:]
@@ -221,6 +227,16 @@ final class ChromeBridge {
         return listeners > 0
     }
 
+    /// ⌃Tab's verdict for the extension: `tab-activate` or `tab-close`.
+    /// Never blocks — it is called from the event tap's thread.
+    func sendTabCommand(_ type: String, id: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.seq += 1
+            self.broadcast("{\"type\":\"\(type)\",\"id\":\(id),\"seq\":\(self.seq)}")
+        }
+    }
+
     private static func jsonString(_ s: String) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data()
         let arr = String(data: data, encoding: .utf8) ?? "[\"\"]"
@@ -249,6 +265,10 @@ final class ChromeBridge {
                 self.connections.removeValue(forKey: id)
                 self.features.removeValue(forKey: id)
                 self.audibleTabs.removeValue(forKey: id)
+                if self.tabsClient == id {
+                    self.tabsClient = nil
+                    self.onTabs?([], false)
+                }
             default:
                 break
             }
@@ -276,6 +296,17 @@ final class ChromeBridge {
                     self.queue.async {
                         guard self.connections[id] != nil else { return }
                         self.audibleTabs[id] = tabs
+                    }
+                case "tabs":
+                    let tabs = (msg["tabs"] as? [[String: Any]] ?? []).compactMap { t -> ChromeTabSwitcherPolicy.Tab? in
+                        guard let tabId = t["id"] as? Int else { return nil }
+                        return .init(id: tabId, title: t["title"] as? String ?? "", icon: t["icon"] as? String)
+                    }
+                    let focused = msg["focused"] as? Bool ?? false
+                    self.queue.async {
+                        guard self.connections[id] != nil else { return }
+                        self.tabsClient = id
+                        self.onTabs?(tabs, focused)
                     }
                 case "caret":
                     let reqId = msg["id"] as? Int ?? -1

@@ -37,6 +37,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var coreAudioManager: CoreAudioManager?
     /// 🎵 Pushes the dictation window to the Chrome extension that pauses music.
     private var chromeBridge: ChromeBridge?
+    /// ⌃Tab in Chrome → ⌘Tab-style strip of recent tabs.
+    private var chromeTabSwitcher: ChromeTabSwitcher?
     /// 🔊 Grabs the default output the moment the JBL speakers connect.
     private var outputRouter: OutputRouter?
     /// 🔊 Connects every JBL box that is on, so the second one is a spare.
@@ -2323,6 +2325,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let bridge = ChromeBridge()
         self.chromeBridge = bridge
         ChromeBridge.shared = bridge
+        let tabSwitcher = ChromeTabSwitcher(bridge: bridge)
+        self.chromeTabSwitcher = tabSwitcher
+        tabletServer?.onTestTabSwitcher = { [weak tabSwitcher] action in tabSwitcher?.test(action) ?? "{}" }
         tabletServer?.onChromeAudible = { [weak bridge] in bridge?.anyTabAudible() }
         bridge.start()
         audioManager.onDictationActiveChanged = { [weak bridge] active in
@@ -2598,6 +2603,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self.clipboardHistory.commit()
             eventTap?.setClipboardHistoryOpen(false)
         }
+        eventTap.chromeTabSwitcher = chromeTabSwitcher
         eventTap.start()
         self.eventTapManager = eventTap
 

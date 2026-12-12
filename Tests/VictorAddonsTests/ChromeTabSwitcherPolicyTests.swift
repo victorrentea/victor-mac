@@ -1,0 +1,152 @@
+import XCTest
+@testable import VictorAddons
+
+/// The ⌃Tab gesture's rules. What matters most here is what is **swallowed**:
+/// a key wrongly kept is a keyboard that stopped working in Chrome, a key
+/// wrongly let through is Chrome switching tabs behind the strip.
+final class ChromeTabSwitcherPolicyTests: XCTestCase {
+    typealias P = ChromeTabSwitcherPolicy
+
+    private func tabs(_ n: Int) -> [P.Tab] { (1...n).map { P.Tab(id: $0, title: "t\($0)", icon: nil) } }
+
+    private func press(_ p: inout P, _ key: Int = P.tab, control: Bool = true, shift: Bool = false,
+                       other: Bool = false, eligible: Bool = true, snapshot: [P.Tab]? = nil)
+        -> (swallow: Bool, effects: [P.Effect]) {
+        p.keyDown(key, control: control, shift: shift, otherModifiers: other, eligible: eligible,
+                  snapshot: snapshot ?? tabs(4))
+    }
+
+    // MARK: when it steps aside
+
+    func testLeavesTheKeyAloneOutsideChromeOrWithoutTabs() {
+        var p = P()
+        XCTAssertFalse(press(&p, eligible: false).swallow)
+        XCTAssertFalse(press(&p, snapshot: tabs(1)).swallow)
+        XCTAssertFalse(press(&p, snapshot: []).swallow)
+        XCTAssertFalse(press(&p, control: false).swallow, "a plain Tab")
+        XCTAssertFalse(press(&p, other: true).swallow, "⌘⌃Tab is someone else's")
+        XCTAssertFalse(press(&p, P.w).swallow, "⌃W with no strip is Chrome's")
+        XCTAssertFalse(p.isActive)
+        XCTAssertFalse(p.swallowsKeyUp())
+    }
+
+    // MARK: the quick flip
+
+    func testQuickPressGoesToThePreviousTabWithoutEverDrawing() {
+        var p = P()
+        let down = press(&p)
+        XCTAssertTrue(down.swallow)
+        XCTAssertEqual(down.effects, [.armReveal])
+        XCTAssertEqual(p.controlReleased(), [.activate(2), .hide])
+        XCTAssertEqual(p.revealDue(), [], "the timer of a finished gesture draws nothing")
+        XCTAssertFalse(p.isActive)
+    }
+
+    // MARK: walking
+
+    func testHoldRevealsOnThePreviousTabThenTabWalksAndWraps() {
+        var p = P()
+        _ = press(&p)
+        XCTAssertEqual(p.revealDue(), [.show(tabs: tabs(4), index: 1)])
+        XCTAssertEqual(press(&p).effects, [.show(tabs: tabs(4), index: 2)])
+        XCTAssertEqual(press(&p).effects, [.show(tabs: tabs(4), index: 3)])
+        XCTAssertEqual(press(&p).effects, [.show(tabs: tabs(4), index: 0)])
+        XCTAssertEqual(press(&p, shift: true).effects, [.show(tabs: tabs(4), index: 3)])
+        XCTAssertEqual(press(&p, P.left).effects, [.show(tabs: tabs(4), index: 2)])
+        XCTAssertEqual(press(&p, P.right).effects, [.show(tabs: tabs(4), index: 3)])
+        XCTAssertEqual(p.controlReleased(), [.activate(4), .hide])
+    }
+
+    func testSecondTabBeforeTheDelayShowsTheStripAtOnce() {
+        var p = P()
+        _ = press(&p)
+        XCTAssertEqual(press(&p).effects, [.show(tabs: tabs(4), index: 2)])
+        XCTAssertEqual(p.revealDue(), [])
+    }
+
+    func testShiftTabStartsFromTheOldest() {
+        var p = P()
+        _ = press(&p, shift: true)
+        XCTAssertEqual(p.controlReleased(), [.activate(4), .hide])
+    }
+
+    func testReleasingOnTheCurrentTabGoesNowhere() {
+        var p = P()
+        _ = press(&p); _ = press(&p, shift: true)
+        XCTAssertEqual(p.controlReleased(), [.hide])
+    }
+
+    func testTheListIsFrozenForTheGestureAndCappedAtTheLimit() {
+        var p = P()
+        _ = press(&p, snapshot: tabs(20))
+        XCTAssertEqual(p.tabs.count, P.limit)
+        // A newer snapshot arriving mid-hold changes nothing.
+        XCTAssertEqual(press(&p, snapshot: tabs(2)).effects, [.show(tabs: tabs(P.limit), index: 2)])
+    }
+
+    // MARK: what is swallowed while it is up
+
+    func testEveryKeyIsSwallowedWhileHeldAndEscCancels() {
+        var p = P()
+        _ = press(&p)
+        XCTAssertTrue(p.swallowsKeyUp())
+        let other = press(&p, 0 /* A */)
+        XCTAssertTrue(other.swallow)
+        XCTAssertEqual(other.effects, [])
+        let esc = press(&p, P.escape)
+        XCTAssertTrue(esc.swallow)
+        XCTAssertEqual(esc.effects, [.hide])
+        XCTAssertEqual(p.controlReleased(), [], "nothing left to commit")
+    }
+
+    /// The tap can miss ⌃ coming up (macOS disables a slow tap for a moment).
+    /// The next key without ⌃ must end the gesture and reach the app — the
+    /// alternative is a keyboard that is swallowed until a restart.
+    func testAKeyWithoutControlEndsAStuckGestureAndPasses() {
+        var p = P()
+        _ = press(&p)
+        let typed = press(&p, 0, control: false)
+        XCTAssertFalse(typed.swallow)
+        XCTAssertEqual(typed.effects, [.hide])
+        XCTAssertFalse(p.isActive)
+    }
+
+    // MARK: ⌃W
+
+    func testWClosesTheSelectedTabAndKeepsWalking() {
+        var p = P()
+        _ = press(&p)                                  // on tab 2
+        let closed = press(&p, P.w)
+        XCTAssertEqual(closed.effects, [.close(2), .show(tabs: [tabs(4)[0], tabs(4)[2], tabs(4)[3]], index: 1)])
+        XCTAssertEqual(p.controlReleased(), [.activate(3), .hide])
+    }
+
+    func testClosingDownToOneTabEndsTheGesture() {
+        var p = P()
+        _ = press(&p, snapshot: tabs(2))
+        XCTAssertEqual(press(&p, P.w).effects, [.close(2), .hide])
+        XCTAssertFalse(p.isActive)
+    }
+
+    /// Closing the tab the gesture started on: "where I am" is then gone, so
+    /// releasing on the first cell must still go somewhere.
+    func testClosingTheOriginThenReleasingOnTheFirstCellActivatesIt() {
+        var p = P()
+        _ = press(&p); _ = press(&p, shift: true)      // back on the origin, tab 1
+        _ = press(&p, P.w)
+        XCTAssertEqual(p.controlReleased(), [.activate(2), .hide])
+    }
+
+    // MARK: the mouse
+
+    func testHoverSelectsAndClickCommits() {
+        var p = P()
+        _ = press(&p)
+        XCTAssertEqual(p.hover(3), [], "nothing is drawn yet, so nothing can be pointed at")
+        _ = p.revealDue()
+        XCTAssertEqual(p.hover(3), [.show(tabs: tabs(4), index: 3)])
+        XCTAssertEqual(p.hover(3), [])
+        XCTAssertEqual(p.click(2), [.activate(3), .hide])
+        XCTAssertFalse(p.isActive)
+    }
+}

@@ -1,0 +1,139 @@
+import Foundation
+
+/// The rules of ⌃Tab in Chrome: ⌘Tab's gesture, for tabs.
+///
+/// Hold ⌃, tap Tab: the strip opens on the *previous* tab; each further Tab
+/// moves on, ⇧Tab and ← go back, releasing ⌃ goes to the selected tab. A quick
+/// ⌃Tab — released before `revealDelay` — flips to the previous tab with no
+/// strip at all, exactly as a quick ⌘Tab flips apps.
+///
+/// Pure state: the keys come from `EventTapManager`, the list from the Chrome
+/// extension (`victor-chrome/victor-addons/tab-switcher.js`), and what to do
+/// about either leaves as `Effect`s for `ChromeTabSwitcher` to carry out.
+struct ChromeTabSwitcherPolicy {
+
+    struct Tab: Equatable {
+        let id: Int
+        let title: String
+        /// Base64 PNG of the favicon, `nil` when Chrome had none to give.
+        let icon: String?
+    }
+
+    enum Effect: Equatable {
+        /// Start the clock that ends in `revealDue()`.
+        case armReveal
+        /// Draw (or redraw) the strip.
+        case show(tabs: [Tab], index: Int)
+        case hide
+        case activate(Int)
+        case close(Int)
+    }
+
+    /// Victor, 2026-12-12: twelve was fine, "even smaller" better.
+    static let limit = 8
+    /// How long ⌃ must stay down before the strip is drawn.
+    static let revealDelay: TimeInterval = 0.15
+
+    static let tab = 48, escape = 53, left = 123, right = 124, w = 13, backtick = 50
+    static let returnKey = 36, enter = 76
+
+    /// The gesture's own copy of the list, frozen when it began: the order must
+    /// not shift under the selection while ⌃ is held. Empty = no gesture.
+    private(set) var tabs: [Tab] = []
+    private(set) var index = 0
+    private(set) var revealed = false
+    /// The tab that was in front when the gesture began — releasing on it goes
+    /// nowhere. An id rather than "index 0", because ⌃W can close it.
+    private var origin = -1
+
+    var isActive: Bool { !tabs.isEmpty }
+
+    /// A key went down. `eligible` = our Chrome is the app in front and its
+    /// extension is on the line; `snapshot` = its latest list, most recent first.
+    /// Returns whether the key is swallowed.
+    mutating func keyDown(_ key: Int, control: Bool, shift: Bool, otherModifiers: Bool,
+                          eligible: Bool, snapshot: [Tab]) -> (swallow: Bool, effects: [Effect]) {
+        guard isActive else {
+            guard key == Self.tab, control, !otherModifiers, eligible, snapshot.count >= 2 else {
+                return (false, [])
+            }
+            tabs = Array(snapshot.prefix(Self.limit))
+            origin = tabs[0].id
+            index = shift ? tabs.count - 1 : 1
+            revealed = false
+            return (true, [.armReveal])
+        }
+        // ⌃ is no longer down but we never saw it come up (the tap was disabled
+        // for a moment). Let go of the keyboard rather than swallow it forever.
+        guard control else { return (false, end()) }
+
+        switch key {
+        case Self.tab: return (true, move(shift ? -1 : 1))
+        case Self.right: return (true, move(1))
+        case Self.left, Self.backtick: return (true, move(-1))
+        case Self.escape: return (true, end())
+        case Self.returnKey, Self.enter: return (true, commit())
+        case Self.w: return (true, closeSelected())
+        default: return (true, [])          // as in ⌘Tab: other keys do nothing
+        }
+    }
+
+    /// Swallowed while the gesture runs, so Chrome never sees half a keystroke.
+    func swallowsKeyUp() -> Bool { isActive }
+
+    mutating func controlReleased() -> [Effect] {
+        isActive ? commit() : []
+    }
+
+    mutating func revealDue() -> [Effect] {
+        guard isActive, !revealed else { return [] }
+        revealed = true
+        return [.show(tabs: tabs, index: index)]
+    }
+
+    /// The pointer moved over a cell.
+    mutating func hover(_ i: Int) -> [Effect] {
+        guard isActive, revealed, tabs.indices.contains(i), i != index else { return [] }
+        index = i
+        return [.show(tabs: tabs, index: index)]
+    }
+
+    mutating func click(_ i: Int) -> [Effect] {
+        guard isActive, tabs.indices.contains(i) else { return [] }
+        index = i
+        return commit()
+    }
+
+    /// Give up without going anywhere.
+    mutating func end() -> [Effect] {
+        guard isActive else { return [] }
+        tabs = []
+        return [.hide]
+    }
+
+    private mutating func move(_ step: Int) -> [Effect] {
+        index = (index + step + tabs.count) % tabs.count
+        // A second key within the reveal delay means "I am walking the list":
+        // show it now rather than let the selection move unseen.
+        revealed = true
+        return [.show(tabs: tabs, index: index)]
+    }
+
+    private mutating func commit() -> [Effect] {
+        let target = tabs[index].id
+        let effects: [Effect] = target == origin ? [.hide] : [.activate(target), .hide]
+        tabs = []
+        return effects
+    }
+
+    private mutating func closeSelected() -> [Effect] {
+        let closed = tabs.remove(at: index).id
+        guard tabs.count >= 2 else {
+            tabs = []
+            return [.close(closed), .hide]
+        }
+        index = min(index, tabs.count - 1)
+        revealed = true
+        return [.close(closed), .show(tabs: tabs, index: index)]
+    }
+}
