@@ -5,6 +5,35 @@ import Foundation
 /// arrows walk it, and when the slide engine is started. `VictorSearchPanel`
 /// draws it. See `docs/victor-search.md`.
 
+// MARK: - The keys
+
+/// ⌘Space is Victor Search's since 2026-12-12 (⌘⌃3 stays). Spotlight's own
+/// shortcut is left enabled in System Settings: this app's tap swallows the key
+/// before Spotlight sees it, so with the app not running — or with this flag
+/// off — ⌘Space is Spotlight again by itself. To give the key back without a
+/// redeploy: `defaults write ro.victorrentea.macos-addons VictorSearch.commandSpace -bool false`
+/// (read on every ⌘Space, like `ScrollReversalSettings`; no restart).
+enum VictorSearchKey {
+    static let commandSpaceKey = "VictorSearch.commandSpace"
+    static let space = 49   // kVK_Space
+
+    /// A key never written means taken.
+    static var commandSpaceEnabled: Bool {
+        UserDefaults.standard.object(forKey: commandSpaceKey) as? Bool ?? true
+    }
+
+    /// Space with ⌘ **alone**: ⌘⌥Space (Finder search), ⌃Space and ⌃⌥Space
+    /// (input sources), ⌃⌘Space (the emoji picker) and ⇧⌘Space stay the system's.
+    static func isCommandSpace(keyCode: Int, command: Bool, control: Bool, option: Bool, shift: Bool) -> Bool {
+        keyCode == space && command && !control && !option && !shift
+    }
+
+    static func takes(keyCode: Int, command: Bool, control: Bool, option: Bool, shift: Bool,
+                      enabled: Bool = commandSpaceEnabled) -> Bool {
+        enabled && isCommandSpace(keyCode: keyCode, command: command, control: control, option: option, shift: shift)
+    }
+}
+
 // MARK: - Apps
 
 struct AppEntry: Equatable, Hashable {

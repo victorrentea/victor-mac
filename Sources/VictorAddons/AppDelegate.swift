@@ -2450,8 +2450,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             }
         }
         eventTap.onFocusVSCodeScratch = { VSCodeScratchWindow.bringToFront() }
-        // 🔍 ⌘⌃3 — Victor Search (the tap calls this on the main queue).
-        eventTap.onToggleVictorSearch = { [weak self] in self?.victorSearchPanel.perform(.toggle, source: "⌘⌃3") }
+        // 🔍 ⌘Space / ⌘⌃3 — Victor Search (the tap calls this on the main queue).
+        eventTap.onToggleVictorSearch = { [weak self] chord in self?.victorSearchPanel.perform(.toggle, source: chord.rawValue) }
         eventTap.onOpenFocusPlaylist = { [weak self] in
             DispatchQueue.main.async { self?.startFocusPlaylist() }
         }

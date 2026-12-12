@@ -18,6 +18,41 @@ final class VictorSearchTests: XCTestCase {
         SlideHit(deck: "A/Deck.pptx", path: "/d/Deck.pptx", slide: n, grade: grade)
     }
 
+    // MARK: ⌘Space
+
+    func testCommandSpaceAloneIsOursEveryOtherSpaceChordStaysTheSystems() {
+        func takes(_ key: Int = 49, cmd: Bool = false, ctrl: Bool = false, opt: Bool = false, shift: Bool = false,
+                   enabled: Bool = true) -> Bool {
+            VictorSearchKey.takes(keyCode: key, command: cmd, control: ctrl, option: opt, shift: shift, enabled: enabled)
+        }
+        XCTAssertTrue(takes(cmd: true))
+        XCTAssertFalse(takes(cmd: true, opt: true), "⌘⌥Space is Finder's search window")
+        XCTAssertFalse(takes(ctrl: true), "⌃Space switches the input source")
+        XCTAssertFalse(takes(ctrl: true, opt: true), "⌃⌥Space too")
+        XCTAssertFalse(takes(cmd: true, ctrl: true), "⌃⌘Space is the emoji picker")
+        XCTAssertFalse(takes(cmd: true, shift: true))
+        XCTAssertFalse(takes(), "a plain space is a space")
+        XCTAssertFalse(takes(opt: true))
+        XCTAssertFalse(takes(48, cmd: true), "⌘Tab is not ours")
+        XCTAssertFalse(takes(20, cmd: true), "⌘3 neither: Victor Search's other key needs ⌃ as well")
+    }
+
+    func testTheSwitchGivesCommandSpaceBackToSpotlight() {
+        XCTAssertFalse(VictorSearchKey.takes(keyCode: 49, command: true, control: false, option: false, shift: false, enabled: false))
+        XCTAssertEqual(VictorSearchKey.commandSpaceKey, "VictorSearch.commandSpace",
+                       "the `defaults write` line in docs/victor-search.md names this key")
+    }
+
+    func testAKeyNeverWrittenMeansTaken() {
+        let suite = "victor-search-tests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func read() -> Bool { defaults.object(forKey: VictorSearchKey.commandSpaceKey) as? Bool ?? true }
+        XCTAssertTrue(read())
+        defaults.set(false, forKey: VictorSearchKey.commandSpaceKey)
+        XCTAssertFalse(read())
+    }
+
     // MARK: Matching
 
     func testMatchKinds() {

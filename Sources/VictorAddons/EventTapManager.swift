@@ -97,8 +97,11 @@ class EventTapManager {
     var onOpenNotesDoc: (() -> Void)?
     var onOpenInteract: (() -> Void)?
     var onFocusVSCodeScratch: (() -> Void)?
-    /// ⌘⌃3 — 🔍 Victor Search, open or closed (`VictorSearchPanel`).
-    var onToggleVictorSearch: (() -> Void)?
+    /// ⌘Space or ⌘⌃3 — 🔍 Victor Search, open or closed (`VictorSearchPanel`).
+    enum VictorSearchChord: String { case commandSpace = "⌘Space", commandControl3 = "⌘⌃3" }
+    var onToggleVictorSearch: ((VictorSearchChord) -> Void)?
+    /// The keyDown of ⌘Space was swallowed: its keyUp is too.
+    private var commandSpaceSwallowed = false
     /// ⌘⌃F — open the 🎧 focus playlist on YouTube, on a random track.
     var onOpenFocusPlaylist: (() -> Void)?
     /// 😀 right ⌥ tapped twice — the emoji picker for every emoji not on a key
@@ -1082,6 +1085,14 @@ private let VK_I: CGKeyCode = 0x22
             }
         }
 
+        // The release of a ⌘Space that went to Victor Search goes nowhere either
+        // (⌘ may already be up by now, so only the key and the flag are checked).
+        if type == .keyUp, commandSpaceSwallowed,
+           Int(event.getIntegerValueField(.keyboardEventKeycode)) == VictorSearchKey.space {
+            commandSpaceSwallowed = false
+            return nil
+        }
+
         // Keyboard events
         if type == .keyUp {
             // ⌃P is decided on release: a tap is the whole screen, a hold is the
@@ -1139,6 +1150,24 @@ private let VK_I: CGKeyCode = 0x22
         // able to press it — and swallowed only while the locks are up, so the
         // chord is untouched the rest of the day. Not ⌥⌘⎋: that is macOS'
         // Force Quit, and twice would open it over whatever he is rescuing.
+        // ⌘Space → 🔍 Victor Search instead of Spotlight (suppress, down and up;
+        // 2026-12-12: „înlocuiești cu totul command space-ul"). ⌘ alone — with
+        // ⌥, ⌃ or ⇧ the key stays the system's. Spotlight's shortcut is still
+        // enabled in System Settings: it simply never gets the key while this
+        // tap runs, and gets it back by itself when the app is not running, the
+        // tap is off, or `VictorSearch.commandSpace` is false (read here, on the
+        // key, so the switch needs no restart). **Autorepeat is swallowed and
+        // ignored**: a toggle, and this key is pressed in front of a room.
+        // Up here, before every other rule, so no overlay or bezel of ours can
+        // stand between the key and the panel.
+        if VictorSearchKey.takes(keyCode: Int(keyCode), command: hasCmd, control: hasCtrl, option: hasOpt, shift: hasShift) {
+            commandSpaceSwallowed = true
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                DispatchQueue.main.async { [weak self] in self?.onToggleVictorSearch?(.commandSpace) }
+            }
+            return nil
+        }
+
         if keyCode == VK_ESCAPE, hasCmd, hasCtrl, !hasOpt, !hasShift,
            event.getIntegerValueField(.eventSourceUnixProcessID) == 0,
            HandsOffGate.shared.locksUp {
@@ -1545,7 +1574,7 @@ private let VK_I: CGKeyCode = 0x22
         // and ignored**: it is a toggle, and a held key would flicker the panel.
         if keyCode == VK_3 && hasCmd && hasCtrl && !hasOpt && !hasShift {
             if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
-                DispatchQueue.main.async { [weak self] in self?.onToggleVictorSearch?() }
+                DispatchQueue.main.async { [weak self] in self?.onToggleVictorSearch?(.commandControl3) }
             }
             return nil
         }

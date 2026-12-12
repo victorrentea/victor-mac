@@ -3,7 +3,7 @@
 One box that finds **apps** and the **slides** of every training deck — a first step towards replacing Spotlight, which Victor uses only to launch apps. `VictorSearchPanel` (window), `VictorSearch.swift` (everything with no window in it: app matcher and ranker, layout, arrows, engine lifecycle decisions), `SlideSearch.swift` (the engine's answers, deck identity), `SlideNavigator` (open a deck at a slide), `SlideEngine` (the child process).
 
 - **History.** The slide half was built on 2026-12-12 inside powerpoint-addons' font bar (a Carbon hotkey in that resident helper) and moved here the same day — *„hai să o mutăm în victor-mac"* — where it became Victor Search. The font bar keeps a 🔍 button that asks this app (`GET /victor-search?from=button`).
-- **The key.** ⌘⌃3 in `EventTapManager` (swallowed; **autorepeat swallowed and ignored**: it is a toggle, a held key would flicker the panel). On the ⌘⌃ sheet as `search` 🔍. No menu row: a key and a button are enough (`menu-bar.md`). ⌘Space is **not** taken — Victor's later decision; see *Replacing Spotlight* below.
+- **The keys: ⌘Space and ⌘⌃3**, both in `EventTapManager`, both a toggle of the same panel (swallowed; **autorepeat swallowed and ignored**: a held key would flicker the panel). ⌘Space is Spotlight's key, taken on 2026-12-12 — see *⌘Space replaces Spotlight* below. ⌘⌃3 is on the ⌘⌃ sheet as `search` 🔍; ⌘Space is on no sheet (there is no ⌘-only sheet, and it is the one key nobody has to look up). No menu row: the keys and a button are enough (`menu-bar.md`).
 - **Opening.** On the screen under the mouse (`NSScreen.physical`, never the 🪞 screen), centred, the field 22% down, growing downwards with its top edge fixed, to 24 pt above the screen's bottom (then it scrolls). A **non-activating panel**: it takes the keyboard, the app in front stays in front. ⌘⌃3 again, Esc, or a click elsewhere (losing the keyboard) closes it. ⌘V/⌘C/⌘X/⌘A/⌘Z are routed by hand (`KeyPanel.performKeyEquivalent`): this app has no Edit menu, and a dictation arrives as a synthetic ⌘V.
 
 ## Apps
@@ -55,9 +55,14 @@ Two traps found on the way: with a mouse plugged in the system turns an overlay 
 
 The slide grid has no Spotlight counterpart; it borrows the same insets, the same plate for the selection (radius 12) and `secondaryLabelColor` section labels.
 
-## Replacing Spotlight (not done)
+## ⌘Space replaces Spotlight
 
-⌘Space is still Spotlight's. Taking it here would be one more branch in `EventTapManager` (key code 49 with ⌘ alone → toggle, swallow keyDown and keyUp, ignore autorepeat). This app's session tap already swallows ⌃⌘Q before macOS locks the screen, so it is expected to see ⌘Space before Spotlight does — **not verified for ⌘Space**. Spotlight's own shortcut would not need to be turned off (it would only fire again when this app is not running), and nothing in System Settings would be touched.
+*„înlocuiești cu totul command space-ul"* (2026-12-12). Space with **⌘ alone** opens Victor Search and, pressed again, closes it, like Spotlight (`VictorSearchKey.takes`, first rule of the keyDown path; the keyUp is swallowed with it). With ⌥, ⌃ or ⇧ the key stays the system's: ⌘⌥Space (Finder search), ⌃Space / ⌃⌥Space (input sources), ⌃⌘Space (emoji picker).
+
+- **No system setting is changed.** Spotlight's own shortcut stays enabled in System Settings › Keyboard › Keyboard Shortcuts: this app's session tap swallows the key before Spotlight sees it (as it does ⌃⌘Q before macOS locks the screen). So whenever Victor Mac is not running, or its tap is off (no Accessibility grant; the seconds until the watchdog re-enables a tap macOS disabled), **⌘Space is Spotlight again by itself**.
+- **Giving the key back without a redeploy**: `defaults write ro.victorrentea.macos-addons VictorSearch.commandSpace -bool false` — read on every ⌘Space (like `ScrollReversalSettings`), so it works at the next press, no restart. Back: `defaults delete ro.victorrentea.macos-addons VictorSearch.commandSpace`. A key never written means taken. No menu row.
+- **Focus.** The panel is non-activating, so the app in front never stops being the active app: its window gets the keyboard back by itself the moment the panel is ordered out (Esc, ⌘Space again, a click elsewhere) — there is nothing to restore and nothing that can restore the wrong window. `fullScreenAuxiliary` + `canJoinAllSpaces` put it over a full-screen app's space. Launching an app or picking a slide activates that app instead, on purpose.
+- Verified on 2026-12-12 with **one synthetic ⌘Space** (state read back, no Spotlight window on screen, the same app and focused window before and after). A synthetic event enters at the session tap like a hardware one, but the hardware path was not exercised by a test.
 
 ## Hooks (loopback only — `HttpAccessPolicy` refuses them from anywhere else)
 
