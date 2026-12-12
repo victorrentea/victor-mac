@@ -53,9 +53,9 @@ enum SlideSearch {
         return q.count >= minQueryLength ? q : nil
     }
 
-    static func searchURL(base: String = baseURL, query: String) -> URL? {
+    static func searchURL(base: String = baseURL, query: String, limit: Int = hitsAsked) -> URL? {
         guard var url = URLComponents(string: base + "/search") else { return nil }
-        url.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "k", value: String(hitsAsked))]
+        url.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "k", value: String(limit))]
         // "+" is a space to the server unless encoded.
         url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return url.url
@@ -83,5 +83,5 @@ enum SlideSearch {
     }
 
     /// What the panel can be asked (the key and the HTTP hook).
-    enum Action: String { case toggle, open, close, state }
+    enum Action: String { case toggle, open, close, state, pick }
 }

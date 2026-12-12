@@ -245,11 +245,56 @@ enum AppRanker {
     }
 }
 
-// MARK: - One panel, two sections
+// MARK: - One panel, several sources
 
-/// What is selected: an app row or a slide of the grid.
+/// What the panel searches. `all` — the default at every open, and where apps
+/// are launched from: apps need no category — shows every source in sections;
+/// a category (⌘-digit while the panel is key) shows that one alone, with more room.
+enum SearchMode: String, Equatable, CaseIterable {
+    case all, mail, notes, slides
+
+    struct Category: Equatable {
+        let digit: Int
+        let mode: SearchMode
+        let title: String
+        let symbol: String   // SF Symbol shown in the field instead of the magnifier
+    }
+
+    /// ⌘1…⌘3. Adding a category is one line here (plus its case above). **Mail
+    /// has its key and its indicator but no source yet** (`sourceReady`): the
+    /// panel says so in one quiet line.
+    static let categories: [Category] = [
+        Category(digit: 1, mode: .mail, title: "Mail", symbol: "envelope"),
+        Category(digit: 2, mode: .notes, title: "Notes", symbol: "note.text"),
+        Category(digit: 3, mode: .slides, title: "Slides", symbol: "rectangle.on.rectangle"),
+    ]
+
+    var category: Category? { Self.categories.first { $0.mode == self } }
+
+    /// ⌘-digit: a category's digit selects it; the active one's digit, or ⌘0,
+    /// goes back to All. nil: not a digit of ours (⌘4…⌘9) — the key is left alone.
+    /// Nothing is typed into the field either way.
+    func pressing(digit: Int) -> SearchMode? {
+        if digit == 0 { return .all }
+        guard let hit = Self.categories.first(where: { $0.digit == digit }) else { return nil }
+        return hit.mode == self ? .all : hit.mode
+    }
+
+    func shows(_ source: SearchMode) -> Bool { self == .all || self == source }
+
+    /// How many results a source gets: a few in All, where it shares the panel;
+    /// more when it has the panel to itself.
+    var appRows: Int { 4 }
+    /// A category whose source is not built yet.
+    var sourceReady: Bool { self != .mail }
+    var noteRows: Int { self == .notes ? 12 : 5 }
+    var slideHits: Int { self == .slides ? 24 : 12 }
+}
+
+/// What is selected: an app row, a note row or a slide of the grid.
 enum SearchSelection: Equatable {
     case app(Int)
+    case note(Int)
     case slide(Int)
 }
 
@@ -259,13 +304,15 @@ enum SlideNote: Equatable {
     case searching           // asked, no answer yet
     case semanticLoading     // word matches are in; the model is still loading
     case noMatch(String)
+    case notSetUp(String)    // a category with its key and no source yet (Mail)
 
     var text: String {
         switch self {
         case .starting: return "Slide search is starting…"
-        case .searching: return "Searching slides…"
+        case .searching: return "Searching…"
         case .semanticLoading: return "Loading semantic search…"
         case .noMatch(let q): return "Nothing matches “\(q)”"
+        case .notSetUp(let what): return "\(what) search is not set up yet"
         }
     }
     var spins: Bool { self == .semanticLoading || self == .starting }
@@ -273,8 +320,10 @@ enum SlideNote: Equatable {
 
 /// Where everything under the search field goes — Spotlight's own metrics
 /// (measured on macOS 26.7, see the doc): rows 56 pt tall and 10 pt in from the
-/// sides, separators 20 pt in, 11 pt of air above and below. Flipped
-/// coordinates, origin at the top of the results area.
+/// sides, separators 20 pt in, 11 pt of air above and below. Sections in this
+/// order, each only when it has something: **Apps, Notes, Slides**, a thin
+/// divider between two that are both there. Flipped coordinates, origin at the
+/// top of the results area.
 struct SearchLayout: Equatable {
     static let width: CGFloat = 640
     static let fieldHeight: CGFloat = 56
@@ -288,8 +337,9 @@ struct SearchLayout: Equatable {
     struct Header: Equatable { let tier: Int; let rect: CGRect }
 
     private(set) var appRows: [CGRect] = []
-    /// Between the apps and the slides — only when both are there.
-    private(set) var divider: CGRect?
+    private(set) var noteRows: [CGRect] = []
+    /// Between two sections that both exist: after the apps, after the notes.
+    private(set) var dividers: [CGRect] = []
     private(set) var headers: [Header] = []
     private(set) var cells: [Cell] = []
     /// Cell indices, row by row, across the tiers.
@@ -297,18 +347,33 @@ struct SearchLayout: Equatable {
     private(set) var note: CGRect?
     private(set) var height: CGFloat = 0
 
-    init(apps: Int, slides: [SlideHit], note hasNote: Bool) {
+    init(apps: Int, notes: Int = 0, slides: [SlideHit], note hasNote: Bool) {
         let slideSection = !slides.isEmpty || hasNote
-        guard apps > 0 || slideSection else { return }
+        guard apps > 0 || notes > 0 || slideSection else { return }
         var y = Self.pad
-        for _ in 0..<apps {
-            appRows.append(CGRect(x: Self.rowInset, y: y, width: Self.width - 2 * Self.rowInset, height: Self.rowHeight))
-            y += Self.rowHeight
+        func row() -> CGRect {
+            defer { y += Self.rowHeight }
+            return CGRect(x: Self.rowInset, y: y, width: Self.width - 2 * Self.rowInset, height: Self.rowHeight)
         }
-        if apps > 0, slideSection {
-            y += Self.pad
-            divider = CGRect(x: Self.contentInset, y: y, width: Self.width - 2 * Self.contentInset, height: 1)
-            y += 1 + 4
+        var sectionBefore = false
+        func divide() {
+            guard sectionBefore else { return }
+            y += Self.pad - 1
+            dividers.append(CGRect(x: Self.contentInset, y: y, width: Self.width - 2 * Self.contentInset, height: 1))
+            y += 1 + Self.pad - 1
+        }
+        if apps > 0 {
+            for _ in 0..<apps { appRows.append(row()) }
+            sectionBefore = true
+        }
+        if notes > 0 {
+            divide()
+            for _ in 0..<notes { noteRows.append(row()) }
+            sectionBefore = true
+        }
+        if slideSection {
+            divide()
+            if sectionBefore { y -= Self.pad - 5 }   // the tier label brings its own air
         }
         for tier in [3, 2, 1] {
             let group = slides.filter { $0.tier == tier }
@@ -344,43 +409,56 @@ struct SearchLayout: Equatable {
     func rect(of selection: SearchSelection) -> CGRect? {
         switch selection {
         case .app(let i): return i < appRows.count ? appRows[i] : nil
+        case .note(let i): return i < noteRows.count ? noteRows[i] : nil
         case .slide(let i): return i < cells.count ? highlight(slide: i) : nil
         }
     }
 
     func hit(at p: CGPoint) -> SearchSelection? {
         if let i = appRows.firstIndex(where: { $0.contains(p) }) { return .app(i) }
+        if let i = noteRows.firstIndex(where: { $0.contains(p) }) { return .note(i) }
         if let i = cells.firstIndex(where: { $0.thumb.union($0.caption).contains(p) }) { return .slide(i) }
         return nil
     }
 
-    /// The arrow keys. Up and down walk the app rows, then the grid's rows (the
-    /// next tier's when a tier ends); left and right only move among slides, in
-    /// reading order — on an app row they stay with the text field (nil).
+    /// Everything that ↑/↓ steps through, top to bottom: each app, each note,
+    /// then each **row** of the grid (the column is kept inside the grid).
+    private enum Stop: Equatable { case app(Int), note(Int), slideRow(Int) }
+    private var stops: [Stop] {
+        appRows.indices.map(Stop.app) + noteRows.indices.map(Stop.note) + rows.indices.map(Stop.slideRow)
+    }
+
+    /// The arrow keys. Up and down walk the app rows, the note rows, then the
+    /// grid's rows (the next tier's when a tier ends); left and right only move
+    /// among slides, in reading order — on a row they stay with the text field (nil).
     func move(from selection: SearchSelection?, dx: Int, dy: Int) -> SearchSelection? {
         guard let selection else { return nil }
+        var column = 0
+        let here: Stop
         switch selection {
-        case .app(let i):
-            if dx != 0 { return nil }
-            let next = i + dy
-            if next < 0 { return selection }
-            if next < appRows.count { return .app(next) }
-            return rows.first?.first.map { .slide($0) } ?? selection
+        case .app(let i): here = .app(i)
+        case .note(let i): here = .note(i)
         case .slide(let i):
             if dx != 0 { return .slide(max(0, min(cells.count - 1, i + dx))) }
-            guard let row = rows.firstIndex(where: { $0.contains(i) }), let column = rows[row].firstIndex(of: i) else { return selection }
-            let next = row + dy
-            if next < 0 { return appRows.isEmpty ? selection : .app(appRows.count - 1) }
-            guard next < rows.count else { return selection }
-            return .slide(rows[next][min(column, rows[next].count - 1)])
+            guard let row = rows.firstIndex(where: { $0.contains(i) }), let c = rows[row].firstIndex(of: i) else { return selection }
+            here = .slideRow(row); column = c
+        }
+        if dx != 0 { return nil }
+        let all = stops
+        guard let at = all.firstIndex(of: here), all.indices.contains(at + dy) else { return selection }
+        switch all[at + dy] {
+        case .app(let i): return .app(i)
+        case .note(let i): return .note(i)
+        case .slideRow(let r): return .slide(rows[r][min(column, rows[r].count - 1)])
         }
     }
 
     /// What Return opens before any arrow was pressed: the best app when the
     /// query is how its name (or a word, or its initials) starts; else the first
-    /// slide; else whatever there is.
-    static func defaultSelection(apps: [AppHit], slides: Int) -> SearchSelection? {
+    /// note; else the first slide; else whatever there is.
+    static func defaultSelection(apps: [AppHit], notes: Int = 0, slides: Int) -> SearchSelection? {
         if let first = apps.first, first.match.isPrefix { return .app(0) }
+        if notes > 0 { return .note(0) }
         if slides > 0 { return .slide(0) }
         return apps.isEmpty ? nil : .app(0)
     }

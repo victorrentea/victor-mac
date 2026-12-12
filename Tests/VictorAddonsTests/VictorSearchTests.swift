@@ -202,20 +202,20 @@ final class VictorSearchTests: XCTestCase {
     func testAppRowsUseSpotlightsMetrics() {
         let layout = SearchLayout(apps: 2, slides: [], note: false)
         XCTAssertEqual(layout.appRows, [CGRect(x: 10, y: 11, width: 620, height: 56), CGRect(x: 10, y: 67, width: 620, height: 56)])
-        XCTAssertNil(layout.divider, "no slides: no divider")
+        XCTAssertTrue(layout.dividers.isEmpty, "no slides: no divider")
         XCTAssertEqual(layout.height, 134)
     }
 
     func testDividerOnlyBetweenTwoSectionsThatBothExist() {
-        XCTAssertNotNil(SearchLayout(apps: 1, slides: [slide(1)], note: false).divider)
-        XCTAssertNotNil(SearchLayout(apps: 1, slides: [], note: true).divider, "a slides note is the slide section")
-        XCTAssertNil(SearchLayout(apps: 0, slides: [slide(1)], note: false).divider)
-        XCTAssertNil(SearchLayout(apps: 2, slides: [], note: false).divider)
+        XCTAssertEqual(SearchLayout(apps: 1, slides: [slide(1)], note: false).dividers.count, 1)
+        XCTAssertEqual(SearchLayout(apps: 1, slides: [], note: true).dividers.count, 1, "a slides note is the slide section")
+        XCTAssertTrue(SearchLayout(apps: 0, slides: [slide(1)], note: false).dividers.isEmpty)
+        XCTAssertTrue(SearchLayout(apps: 2, slides: [], note: false).dividers.isEmpty)
         let both = SearchLayout(apps: 1, slides: [slide(1)], note: false)
-        XCTAssertEqual(both.divider?.minX, SearchLayout.contentInset)
-        XCTAssertEqual(both.divider?.height, 1)
-        XCTAssertGreaterThan(both.headers[0].rect.minY, both.divider!.maxY)
-        XCTAssertGreaterThan(both.divider!.minY, both.appRows[0].maxY)
+        XCTAssertEqual(both.dividers.first?.minX, SearchLayout.contentInset)
+        XCTAssertEqual(both.dividers.first?.height, 1)
+        XCTAssertGreaterThan(both.headers[0].rect.minY, both.dividers[0].maxY)
+        XCTAssertGreaterThan(both.dividers[0].minY, both.appRows[0].maxY)
     }
 
     func testSlidesWithoutAppsStartRightUnderTheField() {
@@ -231,7 +231,7 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertEqual(layout.cells.map(\.hit.slide), [2, 4, 5, 6, 7, 1, 3])
         XCTAssertEqual(layout.rows, [[0, 1, 2], [3], [4], [5, 6]])
         var boxes = layout.appRows + layout.headers.map(\.rect) + layout.cells.map { $0.thumb.union($0.caption) }
-        boxes.append(layout.divider!); boxes.append(layout.note!)
+        boxes.append(layout.dividers[0]); boxes.append(layout.note!)
         for (i, a) in boxes.enumerated() {
             XCTAssertGreaterThanOrEqual(a.minX, SearchLayout.rowInset)
             XCTAssertLessThanOrEqual(a.maxX, SearchLayout.width - SearchLayout.rowInset)
@@ -281,7 +281,7 @@ final class VictorSearchTests: XCTestCase {
         let layout = SearchLayout(apps: 1, slides: [slide(1), slide(2)], note: false)
         XCTAssertEqual(layout.hit(at: CGPoint(x: 300, y: 30)), .app(0))
         XCTAssertEqual(layout.hit(at: CGPoint(x: layout.cells[1].thumb.midX, y: layout.cells[1].caption.midY)), .slide(1))
-        XCTAssertNil(layout.hit(at: CGPoint(x: 300, y: layout.divider!.midY)))
+        XCTAssertNil(layout.hit(at: CGPoint(x: 300, y: layout.dividers[0].midY)))
         XCTAssertEqual(layout.rect(of: .app(0)), layout.appRows[0])
         XCTAssertNil(layout.rect(of: .slide(9)))
     }
@@ -343,6 +343,149 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertEqual(SlideNote.noMatch("zzz").text, "Nothing matches “zzz”")
     }
 
+    // MARK: Categories
+
+    func testCommandDigitsPickACategoryAndTheSameDigitOrZeroGoesBackToAll() {
+        XCTAssertEqual(SearchMode.all.pressing(digit: 1), .mail)
+        XCTAssertEqual(SearchMode.all.pressing(digit: 2), .notes)
+        XCTAssertEqual(SearchMode.all.pressing(digit: 3), .slides)
+        XCTAssertEqual(SearchMode.notes.pressing(digit: 2), .all, "the active one again: back to All")
+        XCTAssertEqual(SearchMode.notes.pressing(digit: 3), .slides, "straight from one category to another")
+        XCTAssertEqual(SearchMode.slides.pressing(digit: 0), .all)
+        XCTAssertEqual(SearchMode.all.pressing(digit: 0), .all)
+        XCTAssertNil(SearchMode.all.pressing(digit: 4), "not a category: the key goes on")
+        XCTAssertNil(SearchMode.notes.pressing(digit: 9))
+    }
+
+    func testEveryCategoryHasItsOwnDigitTitleAndSymbolAndAppsNeedNone() {
+        let categories = SearchMode.categories
+        XCTAssertEqual(categories.map(\.digit), [1, 2, 3])
+        XCTAssertEqual(categories.map(\.mode), [.mail, .notes, .slides])
+        XCTAssertEqual(categories.map(\.title), ["Mail", "Notes", "Slides"])
+        XCTAssertNil(SearchMode.all.category, "All is the default, and where apps are launched from")
+        for mode in SearchMode.allCases where mode != .all { XCTAssertNotNil(mode.category, "\(mode) is reachable by a digit") }
+    }
+
+    func testACategoryShowsOnlyItsSourceWithMoreRoom() {
+        XCTAssertTrue(SearchMode.all.shows(.notes) && SearchMode.all.shows(.slides))
+        XCTAssertTrue(SearchMode.notes.shows(.notes))
+        XCTAssertFalse(SearchMode.notes.shows(.slides) || SearchMode.slides.shows(.notes))
+        XCTAssertFalse(SearchMode.mail.shows(.notes) || SearchMode.mail.shows(.slides))
+        XCTAssertEqual(SearchMode.all.noteRows, 5)
+        XCTAssertEqual(SearchMode.notes.noteRows, 12)
+        XCTAssertGreaterThan(SearchMode.slides.slideHits, SearchMode.all.slideHits)
+    }
+
+    func testMailHasItsKeyButNoSourceYet() {
+        XCTAssertFalse(SearchMode.mail.sourceReady)
+        XCTAssertTrue(SearchMode.notes.sourceReady && SearchMode.slides.sourceReady && SearchMode.all.sourceReady)
+        XCTAssertEqual(SlideNote.notSetUp("Mail").text, "Mail search is not set up yet")
+        XCTAssertFalse(SlideNote.notSetUp("Mail").spins)
+    }
+
+    // MARK: Three sections
+
+    func testSectionsInOrderAppsNotesSlidesWithADividerBetweenTwoThatExist() {
+        let all = SearchLayout(apps: 1, notes: 2, slides: [slide(1)], note: false)
+        XCTAssertEqual(all.dividers.count, 2)
+        XCTAssertLessThan(all.appRows[0].maxY, all.dividers[0].minY)
+        XCTAssertLessThan(all.dividers[0].maxY, all.noteRows[0].minY)
+        XCTAssertEqual(all.noteRows[1].minY, all.noteRows[0].maxY, "rows touch, like Spotlight's")
+        XCTAssertLessThan(all.noteRows[1].maxY, all.dividers[1].minY)
+        XCTAssertLessThan(all.dividers[1].maxY, all.headers[0].rect.minY)
+        XCTAssertEqual(all.noteRows[0].size, CGSize(width: 620, height: 56))
+
+        XCTAssertEqual(SearchLayout(apps: 0, notes: 2, slides: [slide(1)], note: false).dividers.count, 1)
+        XCTAssertEqual(SearchLayout(apps: 1, notes: 2, slides: [], note: false).dividers.count, 1)
+        XCTAssertTrue(SearchLayout(apps: 0, notes: 3, slides: [], note: false).dividers.isEmpty, "notes alone: no divider")
+        XCTAssertEqual(SearchLayout(apps: 0, notes: 3, slides: [], note: false).noteRows[0].minY, SearchLayout.pad,
+                       "…and they start right under the field")
+        XCTAssertEqual(SearchLayout(apps: 0, notes: 12, slides: [], note: false).height, 2 * SearchLayout.pad + 12 * 56)
+    }
+
+    func testArrowsWalkAppsThenNotesThenTheGrid() {
+        let layout = SearchLayout(apps: 1, notes: 2, slides: (1...4).map { slide($0) }, note: false)
+        XCTAssertEqual(layout.move(from: .app(0), dx: 0, dy: 1), .note(0))
+        XCTAssertEqual(layout.move(from: .note(0), dx: 0, dy: 1), .note(1))
+        XCTAssertEqual(layout.move(from: .note(1), dx: 0, dy: 1), .slide(0))
+        XCTAssertEqual(layout.move(from: .slide(2), dx: 0, dy: -1), .note(1), "above the grid: the last note")
+        XCTAssertEqual(layout.move(from: .note(0), dx: 0, dy: -1), .app(0))
+        XCTAssertNil(layout.move(from: .note(0), dx: 1, dy: 0), "on a note row ←/→ stay with the text")
+        XCTAssertEqual(layout.move(from: .slide(1), dx: 0, dy: 1), .slide(3))
+        let notesOnly = SearchLayout(apps: 0, notes: 2, slides: [], note: false)
+        XCTAssertEqual(notesOnly.move(from: .note(1), dx: 0, dy: 1), .note(1))
+        XCTAssertEqual(notesOnly.move(from: .note(0), dx: 0, dy: -1), .note(0))
+        XCTAssertEqual(layout.hit(at: CGPoint(x: 300, y: layout.noteRows[1].midY)), .note(1))
+        XCTAssertEqual(layout.rect(of: .note(1)), layout.noteRows[1])
+    }
+
+    func testPreselectedAPrefixAppElseTheFirstNoteElseTheFirstSlide() {
+        let chrome = AppEntry(name: "Google Chrome", path: "/Applications/Google Chrome.app")
+        XCTAssertEqual(SearchLayout.defaultSelection(apps: [AppHit(app: chrome, match: .wordPrefix)], notes: 3, slides: 5), .app(0))
+        XCTAssertEqual(SearchLayout.defaultSelection(apps: [AppHit(app: chrome, match: .typo)], notes: 3, slides: 5), .note(0))
+        XCTAssertEqual(SearchLayout.defaultSelection(apps: [], notes: 3, slides: 5), .note(0))
+        XCTAssertEqual(SearchLayout.defaultSelection(apps: [], notes: 0, slides: 5), .slide(0))
+    }
+
+    // MARK: Notes
+
+    func testDecodesTheNotesWindowsAnswer() throws {
+        let json = #"""
+        {"ok":true,"notes":true,"count":150,"words":["kafka"],"rows":[
+          {"note":"=== idei pentru workshop","uri":"untitled:Untitled-130","line":2,"text":"kafka: dead letter topic","saved":false,"session":false,"modified":1797084188394,"open":true},
+          {"note":"notes.txt","uri":"file:///d/%23%23%23sesiuni/2026-12-10/notes.txt","line":41,"text":"- Kafka streams la client","saved":true,"session":true,"modified":null,"open":false}]}
+        """#
+        let answer = try XCTUnwrap(NotesSearch.decode(Data(json.utf8), status: 200))
+        XCTAssertEqual(answer.words, ["kafka"])
+        XCTAssertEqual(answer.rows.map(\.line), [2, 41])
+        XCTAssertEqual(answer.rows[0].subtitle, "=== idei pentru workshop:3 · unsaved")
+        XCTAssertEqual(answer.rows[1].subtitle, "notes.txt:42 · session · recent")
+        XCTAssertNil(answer.rows[1].modified)
+    }
+
+    func testAWindowWithoutNotesAnOldExtensionOrNoAnswerOffersNothing() {
+        XCTAssertNil(NotesSearch.decode(Data(#"{"ok":true,"notes":false,"rows":[]}"#.utf8), status: 200), "a project window")
+        XCTAssertNil(NotesSearch.decode(Data(#"{"ok":false,"error":"not found"}"#.utf8), status: 404), "an extension from before the route")
+        XCTAssertNil(NotesSearch.decode(nil, status: nil), "VS Code gone, a stale registry file")
+        XCTAssertNil(NotesSearch.decode(Data("oops".utf8), status: 200))
+        XCTAssertEqual(NotesSearch.decode(Data(#"{"ok":true,"notes":true,"rows":[]}"#.utf8), status: 200)?.rows, [])
+    }
+
+    func testWindowsComeFromTheRegistryTheExtensionHostsPublish() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("victor-search-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data(#"{"app":"vscode","port":57679,"token":"aa","pid":1,"ppid":2}"#.utf8).write(to: dir.appendingPathComponent("vscode-1.json"))
+        try Data(#"{"app":"vscode","port":57728,"token":"bb","pid":3,"ppid":2}"#.utf8).write(to: dir.appendingPathComponent("vscode-3.json"))
+        try Data("broken".utf8).write(to: dir.appendingPathComponent("vscode-9.json"))
+        try Data(#"{"port":1,"token":"x"}"#.utf8).write(to: dir.appendingPathComponent("idea-4.json"))
+        XCTAssertEqual(NotesSearch.windows(in: dir), [.init(port: 57679, token: "aa", app: 2), .init(port: 57728, token: "bb", app: 2)])
+        XCTAssertEqual(NotesSearch.windows(in: dir.appendingPathComponent("missing")), [], "VS Code never ran: no notes, no error")
+    }
+
+    func testRowsOfSeveralNotesWindowsAreDealtInTurnAndCut() {
+        func row(_ n: Int, port: Int) -> NoteRow {
+            NoteRow(hit: NoteHit(note: "n", uri: "untitled:Untitled-\(n)", line: n, text: "t"), port: port, token: "t")
+        }
+        let merged = NotesSearch.merge([[row(1, port: 1), row(2, port: 1), row(3, port: 1)], [], [row(10, port: 2)]], limit: 3)
+        XCTAssertEqual(merged.map(\.hit.line), [1, 10, 2])
+        XCTAssertEqual(merged.map(\.port), [1, 2, 1], "each row remembers the window it must be revealed in")
+        XCTAssertEqual(NotesSearch.merge([], limit: 5), [])
+    }
+
+    func testTheTypedWordsAreFoundInTheLineAccentsAndCaseIgnored() {
+        let text = "Adopția AI în echipe: adoptia, AI"
+        let ranges = NotesSearch.emphasis(in: text, words: ["adoptia", "ai"])
+        XCTAssertEqual(ranges.map { (text as NSString).substring(with: $0) }, ["Adopția", "AI", "adoptia", "AI"])
+        XCTAssertEqual(NotesSearch.emphasis(in: "kafka streams", words: ["kaf", "afka s"]).map(\.length), [7], "overlaps merge")
+        XCTAssertEqual(NotesSearch.emphasis(in: "nothing here", words: ["zz", ""]), [])
+    }
+
+    func testNoteSearchURLCarriesTheQueryAndTheLimit() {
+        XCTAssertEqual(NotesSearch.searchURL(port: 57728, query: "c++ și kafka", limit: 12)?.absoluteString,
+                       "http://127.0.0.1:57728/note-search?q=c%2B%2B%20%C8%99i%20kafka&k=12")
+    }
+
     // MARK: The HTTP hooks
 
     func testRoutes() {
@@ -351,6 +494,12 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=close"), .victorSearch(.close, button: false))
         XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=state"), .victorSearch(.state, button: false))
         XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=explode"), .unknown)
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=open&q=kafka%20streams&mode=notes"),
+                       .victorSearch(.open, button: false, query: "kafka streams", mode: .notes))
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=open&mode=mail"), .victorSearch(.open, button: false, query: nil, mode: .mail))
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/victor-search?action=open&mode=apps"), .unknown, "apps need no category")
+        XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/render?q=kafka&mode=slides&out=/tmp/x.png"),
+                       .testVictorSearchRender(query: "kafka", dark: true, state: nil, mode: .slides, out: "/tmp/x.png"))
         XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/render?appearance=light&q=uber%20eats&state=loading&out=/tmp/x.png"),
                        .testVictorSearchRender(query: "uber eats", dark: false, state: "loading", out: "/tmp/x.png"))
         XCTAssertEqual(TabletHttpServer.route(forPath: "/test/victor-search/render?out=/Users/x/.zshrc"), .unknown)

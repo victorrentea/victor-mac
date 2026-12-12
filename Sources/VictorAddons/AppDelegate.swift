@@ -1714,14 +1714,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         // 🔍 /victor-search — the ⌘⌃3 panel without the key: the font bar's 🔍 button
         // in PowerPoint's title bar asks here (`from=button`), tests ask `action=`.
-        tabletServer?.onVictorSearch = { [weak self] action, button in
+        tabletServer?.onVictorSearch = { [weak self] action, button, query, mode in
             guard let self else { return "{\"ok\":false,\"reason\":\"app-gone\"}" }
             if button { self.victorSearchPanel.toggleFromButton() }
-            else { self.victorSearchPanel.perform(action, source: "GET /victor-search?action=\(action.rawValue)") }
+            else { self.victorSearchPanel.perform(action, source: "GET /victor-search?action=\(action.rawValue)", typed: query, mode: mode) }
             return self.victorSearchPanel.stateJSON
         }
-        tabletServer?.onTestVictorSearchRender = { query, dark, state, out in
-            VictorSearchPanel.render(query: query, dark: dark, state: state, out: out)
+        tabletServer?.onTestVictorSearchRender = { query, dark, state, mode, out in
+            VictorSearchPanel.render(query: query, dark: dark, state: state, mode: mode, out: out)
             return "{\"ok\":true,\"pending\":true,\"out\":\"\(out)\"}"
         }
         tabletServer?.onTestVictorSearchShow = { [weak self] x, top, query in

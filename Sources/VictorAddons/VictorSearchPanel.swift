@@ -79,6 +79,8 @@ final class SearchResultsView: NSView {
     var onPick: (SearchSelection) -> Void = { _ in }
     let thumbnails = SlideThumbnails()
     private(set) var apps: [AppHit] = []
+    private(set) var notes: [NoteRow] = []
+    private var words: [String] = []
     private(set) var layout = SearchLayout(apps: 0, slides: [], note: false)
     private(set) var note: SlideNote?
     private(set) var selection: SearchSelection?
@@ -102,11 +104,14 @@ final class SearchResultsView: NSView {
     var contentHeight: CGFloat { layout.height }
     var slides: [SlideHit] { layout.cells.map(\.hit) }
 
-    func show(apps: [AppHit], slides: [SlideHit], note: SlideNote?, selection: SearchSelection?) {
+    func show(apps: [AppHit], notes: [NoteRow] = [], words: [String] = [], slides: [SlideHit], note: SlideNote?,
+              selection: SearchSelection?) {
         self.apps = apps
+        self.notes = notes
+        self.words = words
         self.note = note
         thumbnails.forgetMisses()
-        layout = SearchLayout(apps: apps.count, slides: slides, note: note != nil)
+        layout = SearchLayout(apps: apps.count, notes: notes.count, slides: slides, note: note != nil)
         self.selection = selection
         hovered = nil
         setFrameSize(NSSize(width: SearchLayout.width, height: layout.height))
@@ -178,7 +183,8 @@ final class SearchResultsView: NSView {
                                    width: rect.maxX - 12 - SpotlightLook.rowTextLeft, height: height),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
-        if let divider = layout.divider {
+        for (i, rect) in layout.noteRows.enumerated() where rect.intersects(dirtyRect) { draw(note: i, in: rect, dark: dark) }
+        for divider in layout.dividers {
             SpotlightLook.hairline(dark).setFill()
             divider.fill(using: .sourceOver)
         }
@@ -191,6 +197,37 @@ final class SearchResultsView: NSView {
                 .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.secondaryLabelColor])
             text.draw(at: NSPoint(x: rect.minX + (note.spins ? 26 : 2), y: rect.midY - text.size().height / 2))
         }
+    }
+
+    /// A note row, Spotlight's two-line shape: the matching line with the typed
+    /// words stronger, under it the note and line number; a note glyph where an
+    /// app has its icon — yellow for a session note, as in VS Code's own list.
+    private func draw(note i: Int, in rect: NSRect, dark: Bool) {
+        if selection == .note(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark) }
+        else if hovered == .note(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark, strength: 0.45) }
+        let hit = notes[i].hit
+        let tint: NSColor = hit.session == true ? .systemYellow : .secondaryLabelColor
+        if let glyph = NSImage(systemSymbolName: hit.saved == false ? "note.text.badge.plus" : "note.text", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 22, weight: .regular).applying(.init(paletteColors: [tint]))) {
+            let size = glyph.size
+            glyph.draw(in: NSRect(x: SpotlightLook.iconLeft + (SpotlightLook.iconSize - size.width) / 2, y: rect.midY - size.height / 2,
+                                  width: size.width, height: size.height),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let width = rect.maxX - 12 - SpotlightLook.rowTextLeft
+        let title = NSMutableAttributedString(string: hit.text, attributes: [
+            .font: SpotlightLook.rowFont, .foregroundColor: SpotlightLook.ink(dark), .paragraphStyle: style])
+        for range in NotesSearch.emphasis(in: hit.text, words: words) {
+            title.addAttribute(.font, value: NSFont.systemFont(ofSize: 17, weight: .bold), range: range)
+        }
+        title.draw(with: NSRect(x: SpotlightLook.rowTextLeft, y: rect.minY + 8, width: width, height: 22),
+                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        NSAttributedString(string: hit.subtitle, attributes: [
+            .font: SpotlightLook.smallFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+            .draw(with: NSRect(x: SpotlightLook.rowTextLeft, y: rect.minY + 30, width: width, height: 20),
+                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     static func color(_ tier: Int) -> NSColor { tier == 3 ? .systemGreen : tier == 2 ? .systemOrange : .systemGray }
@@ -278,6 +315,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
         override var canBecomeMain: Bool { false }
+        /// ⌘0…⌘9 while this panel is key (the categories). Not through the global
+        /// tap: with the panel closed ⌘1…⌘3 belong to the app in front.
+        var onCommandDigit: (Int) -> Bool = { _ in false }
 
         /// This app has no Edit menu: without this ⌘V dies with a beep — and a
         /// dictation (Walkie Talkie, Wispr Flow) arrives as a synthetic ⌘V.
@@ -287,6 +327,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
                   let key = event.charactersIgnoringModifiers?.lowercased() else {
                 return super.performKeyEquivalent(with: event)
             }
+            if key.count == 1, !mods.contains(.shift), let digit = Int(key), onCommandDigit(digit) { return true }
             let action: Selector?
             switch key {
             case "v": action = #selector(NSText.paste(_:))
@@ -344,10 +385,17 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var appHits: [AppHit] = []
     private var slideHits: [SlideHit] = []
     private var slideNote: SlideNote?
+    private var noteRows: [NoteRow] = []
+    private var noteWords: [String] = []
+    private var notesPending = false
+    private(set) var mode: SearchMode = .all
+    private let modeChip = NSTextField(labelWithString: "")
+    private let modeChipBox = NSView()
     /// He moved the selection himself: later answers must not move it back.
     private var userMoved = false
     private var forcedNote: SlideNote?      // the off-screen render's "loading" state
     private var slidesOff = false           // the off-screen render's "apps" state
+    private var notesOff = false            // …and its "nonotes" state
     private var placement = SearchPlacement(x: 0, top: 0, room: 2000)
     private var closedAt = Date.distantPast
     var onPickSlide: (SlideHit) -> Void = { _ in }
@@ -418,6 +466,16 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         topIcon.autoresizingMask = [.minXMargin]
         topIcon.isHidden = true
         header.addSubview(topIcon)
+        modeChipBox.wantsLayer = true
+        modeChipBox.layer?.cornerRadius = 11
+        modeChipBox.layer?.cornerCurve = .continuous
+        modeChipBox.isHidden = true
+        modeChipBox.autoresizingMask = [.minXMargin]
+        modeChip.font = .systemFont(ofSize: 13, weight: .medium)
+        modeChip.alignment = .center
+        modeChipBox.addSubview(modeChip)
+        header.addSubview(modeChipBox)
+        panel.onCommandDigit = { [weak self] digit in self?.pressed(digit: digit) ?? false }
         header.addSubview(glyph)
         header.addSubview(field)
         separator.wantsLayer = true
@@ -507,15 +565,25 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// What the HTTP hook answers.
     var stateJSON: String {
         let f = panel.frame
-        return "{\"open\":\(isOpen),\"key\":\(hasKeyboard),\"apps\":\(appHits.count),\"slides\":\(slideHits.count),"
+        return "{\"open\":\(isOpen),\"key\":\(hasKeyboard),\"mode\":\"\(mode.rawValue)\",\"apps\":\(appHits.count),"
+            + "\"notes\":\(noteRows.count),\"slides\":\(slideHits.count),"
             + "\"frame\":[\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))]}"
     }
 
-    func perform(_ action: SlideSearch.Action, source: String) {
+    /// `typed` / `mode` (tests, with `.open`): what to type and which category,
+    /// without keys — on an open panel too.
+    func perform(_ action: SlideSearch.Action, source: String, typed: String? = nil, mode asked: SearchMode? = nil) {
         switch action {
         case .toggle: isOpen ? close(why: source) : open(source: source)
-        case .open: if !isOpen { open(source: source) }
+        case .open:
+            if !isOpen {
+                open(source: source, typed: typed ?? "", mode: asked ?? .all)
+            } else {
+                if let asked { setMode(asked, source: source) }
+                if let typed, typed != field.stringValue { field.stringValue = typed; search() }
+            }
         case .close: close(why: source)
+        case .pick: if isOpen, let selection = results.selection { pick(selection) }   // Return, without the key
         case .state: break
         }
     }
@@ -528,7 +596,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
 
     /// `at`: a fixed spot (the look test, beside the real Spotlight) instead of
     /// the screen under the mouse.
-    func open(source: String, at spot: SearchPlacement? = nil, typed: String = "") {
+    func open(source: String, at spot: SearchPlacement? = nil, typed: String = "", mode: SearchMode = .all) {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.physical.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         placement = spot ?? SearchPlacement(visibleFrame: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1600, height: 1000))
@@ -537,6 +605,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         usage = AppUsage.load(from: Self.usageURL)
         field.stringValue = typed
         resetResults()
+        self.mode = mode   // All again at every open, unless a test asks for a category
+        showMode()
         fit()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
@@ -550,6 +620,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         request?.cancel(); request = nil
         debounce?.cancel(); debounce = nil
         appHits = []; slideHits = []; slideNote = nil; userMoved = false
+        noteRows = []; noteWords = []; notesPending = false
         results.show(apps: [], slides: [], note: nil, selection: nil)
         topIcon.isHidden = true
     }
@@ -576,12 +647,64 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: config) { _, error in
                 if let error { overlayError("🔍 Victor Search: \(app.name) did not open: \(error.localizedDescription)") }
             }
+        case .note(let i):
+            guard i < results.notes.count else { return }
+            let row = results.notes[i]
+            close(why: "note \(row.hit.note):\(row.hit.line + 1)")
+            NotesSearch.reveal(row) { ok, message in
+                if ok { overlayInfo("🔍 Victor Search: note revealed — \(message)") }
+                else { overlayError("🔍 Victor Search: note not revealed — \(message)") }
+                // The extension raises its window; this brings that VS Code in front of the other apps.
+                if ok, let pid = row.app { NSRunningApplication(processIdentifier: pid)?.activate() }
+            }
         case .slide(let i):
             guard i < results.slides.count else { return }
             let hit = results.slides[i]
             close(why: "picked \(hit.caption)")
             onPickSlide(hit)
         }
+    }
+
+    // MARK: Categories (⌘1 Mail, ⌘2 Notes, ⌘3 Slides, ⌘0 All)
+
+    /// A ⌘-digit while the panel is key. False: not one of ours — the key goes on.
+    private func pressed(digit: Int) -> Bool {
+        guard let next = mode.pressing(digit: digit) else { return false }
+        setMode(next, source: "⌘\(digit)")
+        return true
+    }
+
+    func setMode(_ next: SearchMode, source: String) {
+        guard next != mode else { return }
+        mode = next
+        overlayInfo("🔍 Victor Search: mode \(next.rawValue) (\(source))")
+        showMode()
+        slideHits = []; noteRows = []
+        search()   // also with an empty field: Mail's "not set up yet" line shows at once
+    }
+
+    /// The active category in the field: its symbol where the magnifier is, its
+    /// name in the placeholder and in a chip at the right end. All: the magnifier.
+    private func showMode() {
+        let dark = SpotlightLook.isDark(panel.effectiveAppearance)
+        let category = mode.category
+        glyph.image = NSImage(systemSymbolName: category?.symbol ?? "magnifyingglass", accessibilityDescription: category?.title)?
+            .withSymbolConfiguration(.init(pointSize: category == nil ? SpotlightLook.glyphPointSize : 21, weight: .regular))
+        glyph.contentTintColor = category == nil ? .secondaryLabelColor : .controlAccentColor
+        field.placeholderAttributedString = NSAttributedString(string: category.map { "Search \($0.title)" } ?? Self.placeholder, attributes: [
+            .font: SpotlightLook.queryFont, .foregroundColor: NSColor.secondaryLabelColor])
+        modeChipBox.isHidden = category == nil
+        if let category {
+            modeChip.stringValue = "\(category.title)  ⌘\(category.digit)"
+            modeChip.textColor = .secondaryLabelColor
+            modeChipBox.layer?.backgroundColor = SpotlightLook.plate(dark).cgColor
+            let width = ceil(modeChip.intrinsicContentSize.width) + 20
+            modeChipBox.frame = NSRect(x: SearchLayout.width - 64 - width, y: (SearchLayout.fieldHeight - 22) / 2, width: width, height: 22)
+            modeChip.frame = NSRect(x: 0, y: 3, width: width, height: 16)
+        }
+        var frame = field.frame
+        frame.size.width = SearchLayout.width - frame.minX - (category == nil ? 62 : 64 + modeChipBox.frame.width + 8)
+        field.frame = frame
     }
 
     // MARK: Results
@@ -591,23 +714,28 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// Draws what there is now. The selection stays on what he moved it to, if
     /// that is still there; otherwise it is the default one.
     private func refresh() {
-        let previous: (app: String?, slide: SlideHit?) = {
+        let previous: (app: String?, note: NoteHit?, slide: SlideHit?) = {
             switch results.selection {
-            case .app(let i)?: return (i < results.apps.count ? results.apps[i].app.path : nil, nil)
-            case .slide(let i)?: return (nil, i < results.slides.count ? results.slides[i] : nil)
-            case nil: return (nil, nil)
+            case .app(let i)?: return (i < results.apps.count ? results.apps[i].app.path : nil, nil, nil)
+            case .note(let i)?: return (nil, i < results.notes.count ? results.notes[i].hit : nil, nil)
+            case .slide(let i)?: return (nil, nil, i < results.slides.count ? results.slides[i] : nil)
+            case nil: return (nil, nil, nil)
             }
         }()
-        let pending = request != nil || debounce != nil
+        let pending = request != nil || debounce != nil || notesPending
         var note = forcedNote ?? slideNote
-        if note == nil, appHits.isEmpty, slideHits.isEmpty, !typed.isEmpty {
+        if !mode.sourceReady, let category = mode.category {
+            note = .notSetUp(category.title)
+        } else if note == nil, appHits.isEmpty, noteRows.isEmpty, slideHits.isEmpty, !typed.isEmpty {
             note = pending ? .searching : .noMatch(typed)
         }
-        results.show(apps: appHits, slides: slideHits, note: note, selection: nil)
-        var selection = SearchLayout.defaultSelection(apps: appHits, slides: results.slides.count)
+        results.show(apps: appHits, notes: noteRows, words: noteWords, slides: slideHits, note: note, selection: nil)
+        var selection = SearchLayout.defaultSelection(apps: appHits, notes: noteRows.count, slides: results.slides.count)
         if userMoved {
             if let path = previous.app, let i = appHits.firstIndex(where: { $0.app.path == path }) { selection = .app(i) }
-            else if let slide = previous.slide, let i = results.slides.firstIndex(where: { $0.path == slide.path && $0.slide == slide.slide }) {
+            else if let hit = previous.note, let i = noteRows.firstIndex(where: { $0.hit.uri == hit.uri && $0.hit.line == hit.line }) {
+                selection = .note(i)
+            } else if let slide = previous.slide, let i = results.slides.firstIndex(where: { $0.path == slide.path && $0.slide == slide.slide }) {
                 selection = .slide(i)
             }
         }
@@ -627,31 +755,51 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) { search() }
 
-    /// Apps at once; slides 150 ms after the last key — what an older query answers is dropped.
+    /// Apps at once; notes and slides, each from its own source and in parallel,
+    /// 150 ms after the last key — what an older query answers is dropped. A
+    /// category (`mode`) asks only its own source.
     private func search() {
         generation += 1
         request?.cancel(); request = nil
         debounce?.cancel(); debounce = nil
+        notesPending = false
         userMoved = false
         slideNote = nil
-        appHits = AppRanker.rank(query: typed, apps: Self.apps, usage: usage)
-        if !slidesOff, let query = SlideSearch.query(typed: field.stringValue) {
+        appHits = mode == .all ? AppRanker.rank(query: typed, apps: Self.apps, usage: usage, limit: mode.appRows) : []   // apps live in All only
+        let wantSlides = mode.shows(.slides) && !slidesOff, wantNotes = mode.shows(.notes) && !notesOff
+        if !wantSlides { slideHits = [] }
+        if !wantNotes { noteRows = [] }
+        if wantSlides || wantNotes, let query = SlideSearch.query(typed: field.stringValue) {
             let mine = generation
             let work = DispatchWorkItem { [weak self] in
                 guard let self, mine == self.generation else { return }
                 self.debounce = nil
-                self.fetch(query, mine)
+                if wantNotes { self.fetchNotes(query, mine) }
+                if wantSlides { self.fetch(query, mine) } else { self.refresh() }
             }
             debounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + SlideSearch.debounce, execute: work)
         } else {
-            slideHits = []
+            slideHits = []; noteRows = []
         }
         refresh()
     }
 
+    /// The notes of the VS Code notes window. No VS Code, no notes window, an
+    /// extension from before the route: no rows, and no notes section at all.
+    private func fetchNotes(_ query: String, _ mine: Int) {
+        notesPending = true
+        NotesSearch.search(query: query, limit: mode.noteRows) { [weak self] rows, words in
+            guard let self, mine == self.generation else { return }
+            self.notesPending = false
+            self.noteRows = rows
+            self.noteWords = words
+            self.refresh()
+        }
+    }
+
     private func fetch(_ query: String, _ mine: Int) {
-        guard let url = SlideSearch.searchURL(query: query) else { return }
+        guard let url = SlideSearch.searchURL(query: query, limit: mode.slideHits) else { return }
         let task = session.dataTask(with: url) { [weak self] data, response, _ in
             let http = response as? HTTPURLResponse
             let hits = SlideSearch.decode(data, status: http?.statusCode)
@@ -734,7 +882,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     }
 
     /// Every picture of the shown slides is in: the render waits for this.
-    private var settled: Bool { request == nil && debounce == nil && results.thumbnails.loading == 0 }
+    private var settled: Bool { request == nil && debounce == nil && !notesPending && results.thumbnails.loading == 0 }
 
     private static var renders: [VictorSearchPanel] = []
 
@@ -742,7 +890,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// what `query` finds, saved as a PNG at `out` once the slides and their
     /// pictures are in (30 s at most). `state` "loading" pins the "Loading
     /// semantic search…" line, "apps" leaves the slides out.
-    static func render(query: String, dark: Bool, state: String?, out: String) {
+    static func render(query: String, dark: Bool, state: String?, mode: SearchMode = .all, out: String) {
         let it = VictorSearchPanel(plain: true)
         renders.append(it)
         it.panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -754,8 +902,11 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         it.field.stringValue = query
         it.panel.makeFirstResponder(nil)   // else the text shows selected
         if state == "loading" { it.forcedNote = .semanticLoading }
-        if state == "apps" { it.slidesOff = true }
-        if !query.isEmpty { it.search() }
+        if state == "apps" { it.slidesOff = true; it.notesOff = true }
+        if state == "nonotes" { it.notesOff = true }
+        it.mode = mode
+        it.showMode()
+        if !query.isEmpty || mode != .all { it.search() }   // a category draws its own state even with nothing typed
         let started = Date()
         func snap() {
             if !it.settled, Date().timeIntervalSince(started) < 30 {

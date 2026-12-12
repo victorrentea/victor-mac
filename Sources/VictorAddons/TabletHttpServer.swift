@@ -45,9 +45,9 @@ case testTerminalFont
         case testVSCodeScratch
         /// 🔍 Victor Search (⌘⌃3): toggle / open / close / state. `button`: asked by
         /// the font bar's 🔍 button, whose click has just closed it.
-        case victorSearch(SlideSearch.Action, button: Bool)
+        case victorSearch(SlideSearch.Action, button: Bool, query: String? = nil, mode: SearchMode? = nil)
         /// 🔍 The panel drawn off screen into a PNG (query, dark, state, out).
-        case testVictorSearchRender(query: String, dark: Bool, state: String?, out: String)
+        case testVictorSearchRender(query: String, dark: Bool, state: String?, mode: SearchMode = .all, out: String)
         /// 🔍 The real panel at a fixed spot of the primary screen, with text typed.
         case testVictorSearchShow(x: Double, top: Double, query: String)
         /// 🔍 Open a deck (a copy in a scratch dir) at a slide, as a pick does.
@@ -522,9 +522,9 @@ case testTerminalFont
     /// ✋ Render the preview PNG (dark?, path); returns JSON.
     var onTestHandsOffRender: ((Bool, String) -> String)?
     /// 🔍 Victor Search: do the action (from the font bar's button?); returns its state as JSON.
-    var onVictorSearch: ((SlideSearch.Action, Bool) -> String)?
+    var onVictorSearch: ((SlideSearch.Action, Bool, String?, SearchMode?) -> String)?
     /// 🔍 Render the panel off screen (query, dark, state, out); returns JSON.
-    var onTestVictorSearchRender: ((String, Bool, String?, String) -> String)?
+    var onTestVictorSearchRender: ((String, Bool, String?, SearchMode, String) -> String)?
     /// 🔍 Open the real panel at (x, top) of the primary screen with that text; returns its state.
     var onTestVictorSearchShow: ((Double, Double, String) -> String)?
     /// 🔍 Open the deck at that slide (path, slide); the outcome goes to the log.
@@ -695,12 +695,12 @@ case testTerminalFont
             case .testCaret:
                 contentType = "application/json"
                 body = CaretLocatorProbe.json()
-            case .victorSearch(let action, let button):
+            case .victorSearch(let action, let button, let query, let mode):
                 contentType = "application/json"
-                body = self.onVictorSearch?(action, button) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
-            case .testVictorSearchRender(let query, let dark, let state, let out):
+                body = self.onVictorSearch?(action, button, query, mode) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testVictorSearchRender(let query, let dark, let state, let mode, let out):
                 contentType = "application/json"
-                body = self.onTestVictorSearchRender?(query, dark, state, out) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+                body = self.onTestVictorSearchRender?(query, dark, state, mode, out) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
             case .testVictorSearchShow(let x, let top, let query):
                 contentType = "application/json"
                 body = self.onTestVictorSearchShow?(x, top, query) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
@@ -1237,14 +1237,21 @@ case testTerminalFont
         case "/victor-search":
             let asked = queryItems.first(where: { $0.name == "action" })?.value ?? "toggle"
             guard let action = SlideSearch.Action(rawValue: asked) else { return .unknown }
-            return .victorSearch(action, button: queryItems.contains { $0.name == "from" && $0.value == "button" })
+            // `q` and `mode` (with action=open): what a test types and which category it picks, without keys.
+            let modeAsked = queryItems.first(where: { $0.name == "mode" })?.value
+            let mode = modeAsked.flatMap(SearchMode.init(rawValue:))
+            if modeAsked != nil, mode == nil { return .unknown }
+            return .victorSearch(action, button: queryItems.contains { $0.name == "from" && $0.value == "button" },
+                                 query: queryItems.first(where: { $0.name == "q" })?.value, mode: mode)
         case "/test/victor-search/render":
             let appearance = queryItems.first(where: { $0.name == "appearance" })?.value ?? "dark"
             let asked = queryItems.first(where: { $0.name == "out" })?.value ?? "/tmp/victor-search-\(appearance).png"
             guard let out = HttpAccessPolicy.scratchPath(asked) else { return .unknown }
             return .testVictorSearchRender(query: queryItems.first(where: { $0.name == "q" })?.value ?? "",
                                            dark: appearance == "dark",
-                                           state: queryItems.first(where: { $0.name == "state" })?.value, out: out)
+                                           state: queryItems.first(where: { $0.name == "state" })?.value,
+                                           mode: queryItems.first(where: { $0.name == "mode" })?.value.flatMap(SearchMode.init(rawValue:)) ?? .all,
+                                           out: out)
         case "/test/victor-search/show":
             guard let x = queryItems.first(where: { $0.name == "x" })?.value.flatMap(Double.init),
                   let top = queryItems.first(where: { $0.name == "top" })?.value.flatMap(Double.init) else { return .unknown }
