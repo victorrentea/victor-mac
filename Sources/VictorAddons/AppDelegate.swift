@@ -2708,8 +2708,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     static let interactTab = ChromeBridge.TabSpec(match: ["*://interact.victorrentea.ro/*"],
                                                   reload: true)
 
-    /// The focus mix, identified by its list id — `RD<seed>` *is* the playlist's
-    /// identity, and it survives whichever track the tab has wandered to since.
+    /// The focus tab, identified by its list id — Kirin's uploads list (`UU…`),
+    /// which survives whichever mix the tab has wandered to since.
     static var focusPlaylistTab: ChromeBridge.TabSpec {
         ChromeBridge.TabSpec(match: ["*://www.youtube.com/*"],
                              contains: "list=" + FocusPlaylist.listId,

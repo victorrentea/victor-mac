@@ -1,54 +1,57 @@
 import Foundation
 
-/// 🎧 The focus playlist (⌘⌃F) — YouTube's radio mix seeded from one track,
-/// opened on a **random** entry so the same key doesn't start the same song
-/// every single time.
+/// 🎧 The focus playlist (⌘⌃F) — a **random mix by Kirin** (youtube.com/@KirinNocturne,
+/// one- and two-hour chillstep mixes), so the same key doesn't start the same
+/// music every single time.
 ///
-/// The random start is the whole feature, and it has to be done by us: YouTube
-/// ignores `&index=` on an `RD…` radio list (verified — `watch?list=RD…&index=12`
-/// resolves to the same video as `index=1`) and ignores `&shuffle=1` entirely,
-/// while a `v=` in the URL always wins. So the only lever that moves is `v`, and
-/// to move it we need to know what is *in* the mix: the watch page ships the
-/// whole panel inline, one `playlistPanelVideoRenderer` per track, which is what
-/// `videoIds(inMixPage:)` reads. Picking one of those and keeping `list=RD<seed>`
-/// leaves the playlist itself untouched — it is still the focus mix, just entered
-/// at a different door.
+/// **Kirin, not "focus music" (2026-12-12).** It used to be YouTube's radio mix
+/// seeded from a "Deep Work Music" track, and a radio wanders: within an hour
+/// it played whatever YouTube filed under focus. Victor wants one artist's
+/// chillstep, so the list is now Kirin's **uploads playlist** (`UU` + the
+/// channel id after its `UC`): every entry is one of their mixes, and when one
+/// ends YouTube moves on to the next upload of the same list — still Kirin.
+///
+/// The random start has to be done by us: a `v=` in the URL always wins over
+/// `&index=` and `&shuffle=1`, so the only lever that moves is `v`, and to move
+/// it we read what is *in* the list: the playlist page ships its first ~100
+/// entries inline, one `lockupViewModel` per video, which is what
+/// `videoIds(inPlaylistPage:)` reads. The picked id is opened with
+/// `list=<uploads>` kept, so the tab is still recognisable as the focus tab.
 enum FocusPlaylist {
-    /// The track the mix is seeded from — `RD<id>` *is* the playlist's identity,
-    /// so this constant, not the list id, is the thing to change to move the
-    /// shortcut to different music.
-    static let seedVideoId = "LEEx_UkHmBU"
+    /// Kirin's channel id is `UCYaD_gOZ3aB5Px1CSCy2I6Q`; `UU…` is its uploads list.
+    /// This constant is the thing to change to move the shortcut to other music.
+    static let listId = "UUYaD_gOZ3aB5Px1CSCy2I6Q"
 
-    static var listId: String { "RD" + seedVideoId }
+    /// One of Kirin's mixes ("Azure | Chillstep Mix 2026"), the fallback whenever
+    /// the list can't be read (offline, YouTube changed its markup, a consent
+    /// wall): a shortcut that opens the right music on a fixed mix beats one that
+    /// opens nothing at all.
+    static let seedVideoId = "0rcSzFFjGGc"
 
-    /// The playlist as Victor gave it — the fallback whenever the mix can't be
-    /// read (offline, YouTube changed its markup, a consent wall): a shortcut
-    /// that opens the right music on the first track beats one that opens
-    /// nothing at all.
     static var seedUrl: String { watchUrl(videoId: seedVideoId) }
 
+    static var playlistPageUrl: String { "https://www.youtube.com/playlist?list=\(listId)" }
+
     static func watchUrl(videoId: String) -> String {
-        "https://www.youtube.com/watch?v=\(videoId)&list=\(listId)&start_radio=1"
+        "https://www.youtube.com/watch?v=\(videoId)&list=\(listId)"
     }
 
-    /// The mix's tracks, in panel order, deduplicated. Parsed by scanning rather
-    /// than with a regex over the whole page: the watch HTML is ~1.3 MB and the
-    /// ids sit in a known spot a few hundred bytes past each renderer marker.
-    static func videoIds(inMixPage html: String) -> [String] {
-        let marker = "\"playlistPanelVideoRenderer\":{"
-        let idKey = "\"videoId\":\""
+    /// The list's videos, in page order, deduplicated. Parsed by scanning rather
+    /// than with a regex over the whole page (~2 MB of HTML): each video is a
+    /// `"contentId":"<id>","contentType":"LOCKUP_CONTENT_TYPE_VIDEO"` pair, and
+    /// requiring the type right after the id keeps playlists, channels and
+    /// shorts' other content ids out.
+    static func videoIds(inPlaylistPage html: String) -> [String] {
+        let idKey = "\"contentId\":\""
+        let videoType = "\",\"contentType\":\"LOCKUP_CONTENT_TYPE_VIDEO\""
         var ids: [String] = []
         var seen = Set<String>()
         var cursor = html.startIndex
-        while let markerRange = html.range(of: marker, range: cursor..<html.endIndex) {
-            cursor = markerRange.upperBound
-            // Stay inside this renderer's own JSON: an id further away belongs to
-            // the next track, and a truncated/odd page must not smear them.
-            let window = html.index(cursor, offsetBy: 3000, limitedBy: html.endIndex) ?? html.endIndex
-            guard let idRange = html.range(of: idKey, range: cursor..<window) else { continue }
-            let rest = html[idRange.upperBound..<window]
-            guard let closing = rest.firstIndex(of: "\"") else { continue }
-            let id = String(rest[rest.startIndex..<closing])
+        while let keyRange = html.range(of: idKey, range: cursor..<html.endIndex) {
+            cursor = keyRange.upperBound
+            guard let idEnd = html.index(cursor, offsetBy: 11, limitedBy: html.endIndex),
+                  html[idEnd...].hasPrefix(videoType) else { continue }
+            let id = String(html[cursor..<idEnd])
             guard isValidVideoId(id), seen.insert(id).inserted else { continue }
             ids.append(id)
         }
@@ -62,24 +65,24 @@ enum FocusPlaylist {
         id.count == 11 && id.allSatisfy { $0.isLetter && $0.isASCII || $0.isNumber && $0.isASCII || $0 == "-" || $0 == "_" }
     }
 
-    /// A watch URL for a random track of the mix page, falling back to the seed
-    /// when the page yields nothing. `pick` is injected so the choice is testable.
-    static func randomWatchUrl(fromMixPage html: String,
+    /// A watch URL for a random video of the playlist page, falling back to the
+    /// seed when the page yields nothing. `pick` is injected so the choice is testable.
+    static func randomWatchUrl(fromPlaylistPage html: String,
                                pick: ([String]) -> String? = { $0.randomElement() }) -> String {
-        guard let id = pick(videoIds(inMixPage: html)) else { return seedUrl }
+        guard let id = pick(videoIds(inPlaylistPage: html)) else { return seedUrl }
         return watchUrl(videoId: id)
     }
 
-    /// Fetch the mix page and hand back the URL to open. Always calls back — with
+    /// Fetch the playlist page and hand back the URL to open. Always calls back — with
     /// `seedUrl` on any failure — so the caller has exactly one path.
     ///
     /// The request carries a desktop browser User-Agent because YouTube serves a
-    /// different, panel-less page to anything that doesn't look like a browser,
+    /// different, list-less page to anything that doesn't look like a browser,
     /// and it goes out on an **ephemeral** session: this is a read of a public
     /// page, and it must not touch, or be shaped by, any cookie jar.
     static func resolveRandomUrl(timeout: TimeInterval = 4.0,
                                  completion: @escaping (String) -> Void) {
-        guard let url = URL(string: seedUrl) else { completion(seedUrl); return }
+        guard let url = URL(string: playlistPageUrl) else { completion(seedUrl); return }
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -92,7 +95,7 @@ enum FocusPlaylist {
             guard let data, let html = String(data: data, encoding: .utf8) else {
                 completion(seedUrl); return
             }
-            completion(randomWatchUrl(fromMixPage: html))
+            completion(randomWatchUrl(fromPlaylistPage: html))
         }.resume()
     }
 }
