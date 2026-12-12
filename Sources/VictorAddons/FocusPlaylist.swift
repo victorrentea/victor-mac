@@ -88,6 +88,11 @@ enum FocusPlaylist {
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                          + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                          forHTTPHeaderField: "User-Agent")
+        // Without it URLSession lands on consent.youtube.com (measured 2026-12-12:
+        // HTTP 200, no list, so every press opened the fallback mix). `SOCS=CAI`
+        // is "consent declined", set on this one request only — the session stays
+        // ephemeral and no cookie jar is involved.
+        request.setValue("SOCS=CAI", forHTTPHeaderField: "Cookie")
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = timeout
         let session = URLSession(configuration: config)
