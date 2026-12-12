@@ -263,9 +263,8 @@ enum SearchMode: String, Equatable, CaseIterable {
         var badge = false
     }
 
-    /// ⌘1…⌘3. Adding a category is one line here (plus its case above). **Mail
-    /// has its key and its indicator but no source yet** (`sourceReady`): the
-    /// panel says so in one quiet line.
+    /// ⌘1…⌘3. Adding a category is one line here (plus its case above); one whose
+    /// source is not built yet says so in a quiet line (`sourceReady`).
     static let categories: [Category] = [
         Category(digit: 1, mode: .mail, title: "Mail", symbol: "envelope.fill", badge: true),
         Category(digit: 2, mode: .notes, title: "Notes", symbol: "note.text", badge: true),
@@ -296,8 +295,8 @@ enum SearchMode: String, Equatable, CaseIterable {
     /// How many results a source gets: a few in All, where it shares the panel;
     /// more when it has the panel to itself.
     var appRows: Int { 4 }
-    /// A category whose source is not built yet.
-    var sourceReady: Bool { self != .mail }
+    /// A category whose source is not built yet (none now: Mail got its source on 2026-12-12).
+    var sourceReady: Bool { true }
     /// Notes have the panel to themselves: every matching note, grouped, links included (it scrolls).
     var noteRows: Int? { nil }
     var noteGroups: Int { 50 }
@@ -308,6 +307,7 @@ enum SearchMode: String, Equatable, CaseIterable {
 /// What is selected: an app row, a note row or a slide of the grid.
 enum SearchSelection: Equatable {
     case app(Int)
+    case mail(Int)
     case note(Int)
     case slide(Int)
 }
@@ -318,7 +318,9 @@ enum SlideNote: Equatable {
     case searching           // asked, no answer yet
     case semanticLoading     // word matches are in; the model is still loading
     case noMatch(String)
-    case notSetUp(String)    // a category with its key and no source yet (Mail)
+    case notSetUp(String)    // a category with its key and no source yet
+    case mailNoIndex         // the engine is up, the mail index is not built
+    case mailStarting        // the engine is not up yet (mail mode)
 
     var text: String {
         switch self {
@@ -327,9 +329,11 @@ enum SlideNote: Equatable {
         case .semanticLoading: return "Loading semantic search…"
         case .noMatch(let q): return "Nothing matches “\(q)”"
         case .notSetUp(let what): return "\(what) search is not set up yet"
+        case .mailNoIndex: return "Mail index is not built yet"
+        case .mailStarting: return "Mail search is starting…"
         }
     }
-    var spins: Bool { self == .semanticLoading || self == .starting }
+    var spins: Bool { self == .semanticLoading || self == .starting || self == .mailStarting }
 }
 
 /// Where everything under the search field goes — Spotlight's own metrics
@@ -354,6 +358,8 @@ struct SearchLayout: Equatable {
     struct Header: Equatable { let tier: Int; let rect: CGRect }
 
     private(set) var appRows: [CGRect] = []
+    /// Mail threads (⌘1 only): Spotlight's two-line rows.
+    private(set) var mailRows: [CGRect] = []
     /// One heading per note that has matching lines (the extension's box groups them the same way)…
     private(set) var noteHeadings: [CGRect] = []
     /// …and under it its lines and links: the selectable rows, in display order across the groups.
@@ -368,10 +374,10 @@ struct SearchLayout: Equatable {
     private(set) var height: CGFloat = 0
 
     /// `noteGroups`: how many rows each note's group has (its heading is added here).
-    init(apps: Int, noteGroups: [Int] = [], slides: [SlideHit], note hasNote: Bool) {
+    init(apps: Int, mail: Int = 0, noteGroups: [Int] = [], slides: [SlideHit], note hasNote: Bool) {
         let notes = noteGroups.reduce(0, +)
         let slideSection = !slides.isEmpty || hasNote
-        guard apps > 0 || notes > 0 || slideSection else { return }
+        guard apps > 0 || mail > 0 || notes > 0 || slideSection else { return }
         var y = Self.pad
         func row() -> CGRect {
             defer { y += Self.rowHeight }
@@ -386,6 +392,11 @@ struct SearchLayout: Equatable {
         }
         if apps > 0 {
             for _ in 0..<apps { appRows.append(row()) }
+            sectionBefore = true
+        }
+        if mail > 0 {
+            divide()
+            for _ in 0..<mail { mailRows.append(row()) }
             sectionBefore = true
         }
         if notes > 0 {
@@ -441,6 +452,7 @@ struct SearchLayout: Equatable {
     func rect(of selection: SearchSelection) -> CGRect? {
         switch selection {
         case .app(let i): return i < appRows.count ? appRows[i] : nil
+        case .mail(let i): return i < mailRows.count ? mailRows[i] : nil
         case .note(let i): return i < noteRows.count ? noteRows[i] : nil
         case .slide(let i): return i < cells.count ? highlight(slide: i) : nil
         }
@@ -448,6 +460,7 @@ struct SearchLayout: Equatable {
 
     func hit(at p: CGPoint) -> SearchSelection? {
         if let i = appRows.firstIndex(where: { $0.contains(p) }) { return .app(i) }
+        if let i = mailRows.firstIndex(where: { $0.contains(p) }) { return .mail(i) }
         if let i = noteRows.firstIndex(where: { $0.contains(p) }) { return .note(i) }
         if let i = cells.firstIndex(where: { $0.thumb.union($0.caption).contains(p) }) { return .slide(i) }
         return nil
@@ -455,9 +468,9 @@ struct SearchLayout: Equatable {
 
     /// Everything that ↑/↓ steps through, top to bottom: each app, each note,
     /// then each **row** of the grid (the column is kept inside the grid).
-    private enum Stop: Equatable { case app(Int), note(Int), slideRow(Int) }
+    private enum Stop: Equatable { case app(Int), mail(Int), note(Int), slideRow(Int) }
     private var stops: [Stop] {
-        appRows.indices.map(Stop.app) + noteRows.indices.map(Stop.note) + rows.indices.map(Stop.slideRow)
+        appRows.indices.map(Stop.app) + mailRows.indices.map(Stop.mail) + noteRows.indices.map(Stop.note) + rows.indices.map(Stop.slideRow)
     }
 
     /// The arrow keys. Up and down walk the app rows, the note rows, then the
@@ -469,6 +482,7 @@ struct SearchLayout: Equatable {
         let here: Stop
         switch selection {
         case .app(let i): here = .app(i)
+        case .mail(let i): here = .mail(i)
         case .note(let i): here = .note(i)
         case .slide(let i):
             if dx != 0 { return .slide(max(0, min(cells.count - 1, i + dx))) }
@@ -480,6 +494,7 @@ struct SearchLayout: Equatable {
         guard let at = all.firstIndex(of: here), all.indices.contains(at + dy) else { return selection }
         switch all[at + dy] {
         case .app(let i): return .app(i)
+        case .mail(let i): return .mail(i)
         case .note(let i): return .note(i)
         case .slideRow(let r): return .slide(rows[r][min(column, rows[r].count - 1)])
         }
@@ -488,8 +503,9 @@ struct SearchLayout: Equatable {
     /// What Return opens before any arrow was pressed: the best app when the
     /// query is how its name (or a word, or its initials) starts; else the first
     /// note; else the first slide; else whatever there is.
-    static func defaultSelection(apps: [AppHit], notes: Int = 0, slides: Int) -> SearchSelection? {
+    static func defaultSelection(apps: [AppHit], mail: Int = 0, notes: Int = 0, slides: Int) -> SearchSelection? {
         if let first = apps.first, first.match.isPrefix { return .app(0) }
+        if mail > 0 { return .mail(0) }
         if notes > 0 { return .note(0) }
         if slides > 0 { return .slide(0) }
         return apps.isEmpty ? nil : .app(0)
@@ -512,6 +528,12 @@ struct SearchPlacement: Equatable {
     }
 
     init(x: CGFloat, top: CGFloat, room: CGFloat) { self.x = x; self.top = top; self.room = room }
+
+    /// How much of the results shows at once: all that the screen lets — except mail, which
+    /// stops at ten rows (a sliver of the eleventh says there is more) and scrolls.
+    static func visible(results: CGFloat, mode: SearchMode) -> CGFloat {
+        mode == .mail ? min(results, 2 * SearchLayout.pad + CGFloat(MailSearch.rowsVisible) * SearchLayout.rowHeight) : results
+    }
 
     /// The panel's frame with `results` points of rows and slides under the field.
     func frame(results: CGFloat) -> CGRect {

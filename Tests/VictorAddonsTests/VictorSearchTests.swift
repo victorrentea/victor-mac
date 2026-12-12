@@ -399,11 +399,10 @@ final class VictorSearchTests: XCTestCase {
         XCTAssertTrue(isSymbol)
     }
 
-    func testMailHasItsKeyButNoSourceYet() {
-        XCTAssertFalse(SearchMode.mail.sourceReady)
-        XCTAssertTrue(SearchMode.notes.sourceReady && SearchMode.slides.sourceReady && SearchMode.all.sourceReady)
-        XCTAssertEqual(SlideNote.notSetUp("Mail").text, "Mail search is not set up yet")
-        XCTAssertFalse(SlideNote.notSetUp("Mail").spins)
+    func testEveryCategoryHasItsSourceNow() {
+        for mode in SearchMode.allCases { XCTAssertTrue(mode.sourceReady, "\(mode)") }
+        XCTAssertEqual(SlideNote.notSetUp("Calendar").text, "Calendar search is not set up yet", "the line a future category without a source would show")
+        XCTAssertFalse(SlideNote.notSetUp("Calendar").spins)
     }
 
     // MARK: Three sections

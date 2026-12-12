@@ -132,6 +132,9 @@ final class SearchResultsView: NSView {
     let thumbnails = SlideThumbnails()
     private(set) var apps: [AppHit] = []
     private(set) var notes = NoteSection()
+    private(set) var mail: [MailHit] = []
+    /// Swapped by tests, so a row's date does not depend on the day the test runs.
+    var now: () -> Date = { Date() }
     private var words: [String] = []
     private(set) var layout = SearchLayout(apps: 0, slides: [], note: false)
     private(set) var note: SlideNote?
@@ -156,14 +159,15 @@ final class SearchResultsView: NSView {
     var contentHeight: CGFloat { layout.height }
     var slides: [SlideHit] { layout.cells.map(\.hit) }
 
-    func show(apps: [AppHit], notes: NoteSection = NoteSection(), words: [String] = [], slides: [SlideHit], note: SlideNote?,
-              selection: SearchSelection?) {
+    func show(apps: [AppHit], mail: [MailHit] = [], notes: NoteSection = NoteSection(), words: [String] = [], slides: [SlideHit],
+              note: SlideNote?, selection: SearchSelection?) {
         self.apps = apps
+        self.mail = mail
         self.notes = notes
         self.words = words
         self.note = note
         thumbnails.forgetMisses()
-        layout = SearchLayout(apps: apps.count, noteGroups: notes.shape, slides: slides, note: note != nil)
+        layout = SearchLayout(apps: apps.count, mail: mail.count, noteGroups: notes.shape, slides: slides, note: note != nil)
         self.selection = selection
         hovered = nil
         setFrameSize(NSSize(width: SearchLayout.width, height: layout.height))
@@ -235,6 +239,7 @@ final class SearchResultsView: NSView {
                                    width: rect.maxX - 12 - SpotlightLook.rowTextLeft, height: height),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
+        for (i, rect) in layout.mailRows.enumerated() where rect.intersects(dirtyRect) { draw(mail: i, in: rect, dark: dark) }
         for (g, rect) in layout.noteHeadings.enumerated() where rect.intersects(dirtyRect) { draw(noteHeading: g, in: rect) }
         for (i, rect) in layout.noteRows.enumerated() where rect.intersects(dirtyRect) { draw(note: i, in: rect, dark: dark) }
         for divider in layout.dividers {
@@ -251,6 +256,64 @@ final class SearchResultsView: NSView {
             text.draw(at: NSPoint(x: rect.minX + (note.spins ? 26 : 2), y: rect.midY - text.size().height / 2))
         }
     }
+
+    /// A mail thread, Spotlight's two-line row: the subject (typed words bold) with the date
+    /// dim at the right; under it, dim, the sender and the part of the message that matched
+    /// (typed words stronger), a paperclip for an attachment, the thread's size when it has
+    /// more than one message. At the left a short bar in the grade's colour — the slides'
+    /// green / orange / grey — instead of tier headings.
+    private func draw(mail i: Int, in rect: NSRect, dark: Bool) {
+        guard i < mail.count else { return }
+        if selection == .mail(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark) }
+        else if hovered == .mail(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark, strength: 0.45) }
+        let hit = mail[i]
+        Self.color(hit.tier).setFill()
+        NSBezierPath(roundedRect: NSRect(x: rect.minX + 9, y: rect.midY - 14, width: 3, height: 28), xRadius: 1.5, yRadius: 1.5).fill()
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let left = rect.minX + 24, right = rect.maxX - 14
+        let secondary = Self.mailDim(dark: dark, onPlate: selection == .mail(i) || hovered == .mail(i))
+        // first line: subject … date
+        let date = NSAttributedString(string: MailSearch.dateLabel(hit.date, now: now()), attributes: [
+            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: secondary])
+        let dateWidth = ceil(date.size().width)
+        date.draw(at: NSPoint(x: right - dateWidth, y: rect.minY + 11))
+        let subject = NSMutableAttributedString(string: hit.subject.isEmpty ? "(no subject)" : hit.subject, attributes: [
+            .font: SpotlightLook.rowFont, .foregroundColor: SpotlightLook.ink(dark), .paragraphStyle: style])
+        for range in NotesSearch.emphasis(in: subject.string, words: words) {
+            subject.addAttribute(.font, value: NSFont.systemFont(ofSize: 17, weight: .bold), range: range)
+        }
+        subject.draw(with: NSRect(x: left, y: rect.minY + 7, width: right - dateWidth - 12 - left, height: 22),
+                     options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        // second line: sender · snippet … 📎 3
+        var tailX = right
+        if let count = hit.messages, count > 1 {
+            let n = NSAttributedString(string: "\(count)", attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: secondary])
+            tailX -= ceil(n.size().width)
+            n.draw(at: NSPoint(x: tailX, y: rect.minY + 33))
+            tailX -= 8
+        }
+        if hit.attachment == true, let clip = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "attachment")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium).applying(.init(paletteColors: [secondary]))) {
+            tailX -= clip.size.width
+            clip.draw(in: NSRect(x: tailX, y: rect.minY + 33, width: clip.size.width, height: clip.size.height),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            tailX -= 8
+        }
+        let detail = NSMutableAttributedString(string: hit.detail, attributes: [
+            .font: NSFont.systemFont(ofSize: 14), .foregroundColor: secondary, .paragraphStyle: style])
+        for range in NotesSearch.emphasis(in: hit.detail, words: words) {
+            detail.addAttributes([.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: SpotlightLook.ink(dark)], range: range)
+        }
+        detail.draw(with: NSRect(x: left, y: rect.minY + 31, width: tailX - left, height: 19),
+                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    /// A mail row's dim ink (date, sender, snippet, paperclip, count). On the selection's or
+    /// the hover's plate the 84% white falls under 4.5:1 over a white backdrop (3.7 and 4.2):
+    /// there it is the full ink, and the matched words stand out by weight alone.
+    static func mailDim(dark: Bool, onPlate: Bool) -> NSColor { onPlate ? SpotlightLook.ink(dark) : SpotlightLook.secondary(dark) }
 
     /// A note's heading, as the VS Code box groups its results: a note glyph
     /// (yellow for a session note, as in VS Code's own list), the note's name,
@@ -644,6 +707,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var slideHits: [SlideHit] = []
     private var slideNote: SlideNote?
     private var noteResults: [NoteResult] = []
+    private var mailHits: [MailHit] = []
+    private var mailStub: [MailHit]?        // the off-screen render's invented rows
+    private var mailBase: String?           // …or its stub engine (`engine=http://127.0.0.1:<port>`)
     private var noteSource = "none"        // live | disk | none: where the notes shown came from
     private var noteMillis = 0              // how long the last notes answer took
     /// A link row of a note → the browser (the app delegate sends it to Victor's Chrome).
@@ -820,7 +886,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         plainBackground?.expanded = results.contentHeight > 0
         placeholderLabel.isHidden = !field.stringValue.isEmpty
         separator.layer?.backgroundColor = SpotlightLook.hairline(SpotlightLook.isDark(panel.effectiveAppearance)).cgColor
-        panel.setFrame(placement.frame(results: results.contentHeight), display: true)
+        panel.setFrame(placement.frame(results: SearchPlacement.visible(results: results.contentHeight, mode: mode)), display: true)
         let dark = SpotlightLook.isDark(panel.effectiveAppearance)
         field.textColor = SpotlightLook.ink(dark)
         (field.currentEditor() as? NSTextView)?.insertionPointColor = SpotlightLook.caret(dark)
@@ -854,13 +920,14 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         switch results.selection {
         case .app(let i)? where i < results.apps.count: selected = "app:\(results.apps[i].app.name)"
         case .note(let i)? where i < results.notes.items.count: selected = "note:\(i)"
+        case .mail(let i)? where i < results.mail.count: selected = "mail:\(i)"   // never the subject
         case .slide(let i)? where i < results.slides.count: selected = "slide:\(i):\(results.slides[i].caption)"
         default: break
         }
         let state: [String: Any] = [
             "open": isOpen, "key": hasKeyboard, "mode": mode.rawValue, "query": field.stringValue, "selection": selected,
             "apps": appHits.count, "notes": results.notes.items.count, "noteGroups": results.notes.results.count,
-            "notesFrom": noteSource, "notesMs": noteMillis, "slides": slideHits.count,
+            "notesFrom": noteSource, "notesMs": noteMillis, "slides": slideHits.count, "mail": results.mail.count,
             "note": results.note?.text ?? "",   // the quiet line under the results, as drawn
             "frame": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)],
         ]
@@ -917,7 +984,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         generation += 1
         request?.cancel(); request = nil
         debounce?.cancel(); debounce = nil
-        appHits = []; slideHits = []; slideNote = nil; userMoved = false
+        appHits = []; slideHits = []; mailHits = []; slideNote = nil; userMoved = false
         noteResults = []; noteWords = []; notesPending = false; noteSource = "none"
         results.show(apps: [], slides: [], note: nil, selection: nil)
         topIcon.isHidden = true
@@ -945,6 +1012,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: config) { _, error in
                 if let error { overlayError("🔍 Victor Search: \(app.name) did not open: \(error.localizedDescription)") }
             }
+        case .mail(let i):
+            guard i < results.mail.count, let url = URL(string: results.mail[i].url) else { return }
+            close(why: "mail thread")   // no subject, no sender in the log
+            NSWorkspace.shared.open(url)
         case .note(let i):
             guard i < results.notes.items.count else { return }
             switch results.notes.items[i] {
@@ -982,7 +1053,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         mode = next
         overlayInfo("🔍 Victor Search: mode \(next.rawValue) (\(source))")
         showMode()
-        slideHits = []; noteResults = []
+        slideHits = []; noteResults = []; mailHits = []
         search()   // also with an empty field: Mail's "not set up yet" line shows at once
     }
 
@@ -1028,8 +1099,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     /// Draws what there is now. The selection stays on what he moved it to, if
     /// that is still there; otherwise it is the default one.
     private func refresh() {
+        let previousMail: String? = { if case .mail(let i)? = results.selection, i < results.mail.count { return results.mail[i].thread }; return nil }()
         let previous: (app: String?, note: String?, slide: SlideHit?) = {
             switch results.selection {
+            case .mail: return (nil, nil, nil)
             case .app(let i)?: return (i < results.apps.count ? results.apps[i].app.path : nil, nil, nil)
             case .note(let i)?: return (nil, i < results.notes.items.count ? results.notes.identity(of: results.notes.items[i]) : nil, nil)
             case .slide(let i)?: return (nil, nil, i < results.slides.count ? results.slides[i] : nil)
@@ -1040,14 +1113,16 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         var note = forcedNote ?? slideNote
         if !mode.sourceReady, let category = mode.category {
             note = .notSetUp(category.title)
-        } else if note == nil, appHits.isEmpty, noteResults.isEmpty, slideHits.isEmpty, !typed.isEmpty {
+        } else if note == nil, appHits.isEmpty, noteResults.isEmpty, slideHits.isEmpty, mailHits.isEmpty, !typed.isEmpty {
             note = pending ? .searching : .noMatch(typed)
         }
         let section = NoteSection.make(noteResults, maxRows: mode.noteRows, links: mode.noteLinks)
-        results.show(apps: appHits, notes: section, words: noteWords, slides: slideHits, note: note, selection: nil)
-        var selection = SearchLayout.defaultSelection(apps: appHits, notes: section.items.count, slides: results.slides.count)
+        let words = mode == .mail ? MailSearch.words(of: typed) : noteWords
+        results.show(apps: appHits, mail: mailHits, notes: section, words: words, slides: slideHits, note: note, selection: nil)
+        var selection = SearchLayout.defaultSelection(apps: appHits, mail: mailHits.count, notes: section.items.count, slides: results.slides.count)
         if userMoved {
-            if let path = previous.app, let i = appHits.firstIndex(where: { $0.app.path == path }) { selection = .app(i) }
+            if let thread = previousMail, let i = mailHits.firstIndex(where: { $0.thread == thread }) { selection = .mail(i) }
+            else if let path = previous.app, let i = appHits.firstIndex(where: { $0.app.path == path }) { selection = .app(i) }
             else if let id = previous.note, let i = section.items.firstIndex(where: { section.identity(of: $0) == id }) {
                 selection = .note(i)
             } else if let slide = previous.slide, let i = results.slides.firstIndex(where: { $0.path == slide.path && $0.slide == slide.slide }) {
@@ -1082,25 +1157,71 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         debounce?.cancel(); debounce = nil
         notesPending = false
         userMoved = false
-        slideNote = nil
+        // "Mail index is not built yet" stays through the next keys (no flicker to "Searching…"); an answer replaces it.
+        if !(mode == .mail && slideNote == .mailNoIndex) { slideNote = nil }
         appHits = mode == .all ? AppRanker.rank(query: typed, apps: Self.apps, usage: usage, limit: mode.appRows) : []   // apps live in All only
         let wantSlides = mode.shows(.slides) && !slidesOff, wantNotes = mode.shows(.notes) && !notesOff
+        let wantMail = mode.shows(.mail)
         if !wantSlides { slideHits = [] }
         if !wantNotes { noteResults = [] }
-        if wantSlides || wantNotes, let query = SlideSearch.query(typed: field.stringValue) {
+        if !wantMail { mailHits = [] }
+        if wantSlides || wantNotes || wantMail, let query = SlideSearch.query(typed: field.stringValue) {
             let mine = generation
             let work = DispatchWorkItem { [weak self] in
                 guard let self, mine == self.generation else { return }
                 self.debounce = nil
                 if wantNotes { self.fetchNotes(query, mine) }
+                if wantMail { self.fetchMail(query, mine) }
                 if wantSlides { self.fetch(query, mine) } else { self.refresh() }
             }
             debounce = work
             DispatchQueue.main.asyncAfter(deadline: .now() + SlideSearch.debounce, execute: work)
         } else {
-            slideHits = []; noteResults = []
+            slideHits = []; noteResults = []; mailHits = []; slideNote = nil
         }
         refresh()
+    }
+
+    /// Mail threads, from the slides' engine (`/mail-search`): word matches first, and while
+    /// the model loads the "Loading semantic search…" line; 503 = no mail index yet; no
+    /// answer = the engine is starting. Nothing of it is logged.
+    private func fetchMail(_ query: String, _ mine: Int) {
+        if let mailStub {   // the off-screen render: invented rows, no engine
+            mailHits = mailStub
+            return refresh()
+        }
+        guard let url = MailSearch.searchURL(base: mailBase ?? SlideSearch.baseURL, query: query) else { return }
+        let task = session.dataTask(with: url) { [weak self] data, response, _ in
+            let http = response as? HTTPURLResponse
+            let answer = MailSearch.decode(data, status: http?.statusCode)
+            let semantic = SemanticState(header: http?.value(forHTTPHeaderField: "X-Semantic"))
+            DispatchQueue.main.async {
+                guard let self, mine == self.generation else { return }
+                self.request = nil
+                switch answer {
+                case .hits(let hits)?:
+                    self.mailHits = hits
+                    self.slideNote = semantic == .loading ? .semanticLoading : nil
+                    self.refresh()
+                    if semantic == .loading { self.awaitSemantic(query, mine, then: { [weak self] in self?.fetchMail(query, mine) }) }
+                case .noIndex?:
+                    self.mailHits = []
+                    self.slideNote = .mailNoIndex
+                    self.refresh()
+                case nil:
+                    self.slideNote = .mailStarting
+                    self.refresh()
+                    self.engine?.ensureRunning()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        guard let self, mine == self.generation else { return }
+                        self.fetchMail(query, mine)
+                    }
+                }
+            }
+        }
+        request = task
+        task.resume()
+        if mailHits.isEmpty { refresh() }
     }
 
     /// The notes: from the VS Code notes window when it answers, else from the
@@ -1153,15 +1274,15 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
 
     /// The words matched already; when the model is in memory the same query is
     /// asked once more and the semantic hits join — `refresh` keeps his selection.
-    private func awaitSemantic(_ query: String, _ mine: Int) {
+    private func awaitSemantic(_ query: String, _ mine: Int, then again: (() -> Void)? = nil) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self, mine == self.generation, let engine = self.engine else { return }
             engine.health { [weak self] answers, semantic in
                 guard let self, mine == self.generation else { return }
                 switch (answers, semantic) {
-                case (true, .ready): self.fetch(query, mine)
+                case (true, .ready): if let again { again() } else { self.fetch(query, mine) }
                 case (true, .failed): self.slideNote = nil; self.refresh()
-                default: self.awaitSemantic(query, mine)
+                default: self.awaitSemantic(query, mine, then: again)
                 }
             }
         }
@@ -1230,6 +1351,18 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         if words.contains("loading") { it.forcedNote = .semanticLoading }
         if words.contains("apps") { it.slidesOff = true; it.notesOff = true }
         if words.contains("nonotes") { it.notesOff = true }
+        // `mailstub=<json file in a scratch dir>`: invented rows for the mail mode, no engine asked.
+        if let path = words.compactMap({ $0.hasPrefix("mailstub=") ? String($0.dropFirst(9)) : nil }).first,
+           let safe = HttpAccessPolicy.scratchPath(path), let data = FileManager.default.contents(atPath: safe),
+           case .hits(let rows)? = MailSearch.decode(data, status: 200) {
+            it.mailStub = rows
+        }
+        // `engine=http://127.0.0.1:<port>`: a stub engine answers `/mail-search` (rows, 503, X-Semantic).
+        it.mailBase = words.compactMap({ $0.hasPrefix("engine=") ? MailSearch.stubBase(String($0.dropFirst(7))) : nil }).first
+        // `now=<epoch seconds>`: the day the rows' dates are read against (a stable preview).
+        if let epoch = words.compactMap({ $0.hasPrefix("now=") ? Double($0.dropFirst(4)) : nil }).first {
+            it.results.now = { Date(timeIntervalSince1970: epoch) }
+        }
         it.mode = mode
         it.showMode()
         if !query.isEmpty || mode != .all { it.search() }   // a category draws its own state even with nothing typed
@@ -1244,7 +1377,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
                     view.cacheDisplay(in: view.bounds, to: rep)
                     ok = (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))) != nil
                 }
-                overlayInfo("🔍 Victor Search: render “\(query)” \(dark ? "dark" : "light") → \(out) \(ok ? "ok" : "FAILED")")
+                // A mail query is never logged: its length only.
+                let what = mode == .mail ? "mail query of \(query.count) characters" : "“\(query)”"
+                overlayInfo("🔍 Victor Search: render \(what) \(dark ? "dark" : "light") → \(out) \(ok ? "ok" : "FAILED")")
                 it.panel.orderOut(nil)
                 renders.removeAll { $0 === it }
             }
