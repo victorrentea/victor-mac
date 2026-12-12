@@ -161,6 +161,34 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         XCTAssertEqual(p.modifierReleased(), [.activate(2), .hide])
     }
 
+    func testDeleteClosesLikeW() {
+        var p = P()
+        _ = press(&p)
+        XCTAssertEqual(press(&p, P.delete).effects.first, .close(2))
+        XCTAssertEqual(press(&p, P.forwardDelete).effects.first, .close(3))
+    }
+
+    /// The strip holds `limit` tabs; the extension sends a few more so that a
+    /// closed one is replaced by the next recent tab instead of leaving a hole.
+    func testAClosedTabIsReplacedByTheNextRecentOne() {
+        var p = P()
+        let all = tabs(P.limit + 2)
+        _ = press(&p, snapshot: all)                    // strip: 1…limit, selected 2
+        let effects = press(&p, P.w).effects
+        let expected = [all[0]] + all[2...P.limit]      // 2 gone, limit+1 joined at the end
+        XCTAssertEqual(effects, [.close(2), .show(tabs: Array(expected), index: 1)])
+        XCTAssertEqual(p.tabs.count, P.limit)
+    }
+
+    /// The ✕ on a cell that is not the selected one: the selection stays on
+    /// the same tab, even when the hole opens before it.
+    func testClosingAnotherCellWithTheMouseKeepsTheSelection() {
+        var p = P()
+        _ = press(&p); _ = press(&p)                    // selected: tab 3 (index 2)
+        XCTAssertEqual(p.close(0), [.close(1), .show(tabs: [tabs(4)[1], tabs(4)[2], tabs(4)[3]], index: 1)])
+        XCTAssertEqual(p.modifierReleased(), [.activate(3), .hide])
+    }
+
     // MARK: the mouse
 
     func testHoverSelectsAndClickCommits() {

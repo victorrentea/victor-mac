@@ -36,11 +36,16 @@ struct ChromeTabSwitcherPolicy {
     static let revealDelay: TimeInterval = 0.15
 
     static let tab = 48, escape = 53, left = 123, right = 124, w = 13, backtick = 50
-    static let returnKey = 36, enter = 76
+    static let returnKey = 36, enter = 76, delete = 51, forwardDelete = 117
 
     /// The gesture's own copy of the list, frozen when it began: the order must
     /// not shift under the selection while ⌥ is held. Empty = no gesture.
     private(set) var tabs: [Tab] = []
+    /// The tabs just past the strip's end, in order: when one is closed from
+    /// the strip, the next of these takes the freed place (Victor, 2026-12-12:
+    /// *"un alt tab să se alăture în listă"*). The extension sends more than
+    /// `limit` for exactly this.
+    private var reserve: [Tab] = []
     private(set) var index = 0
     private(set) var revealed = false
     /// The tab that was in front when the gesture began — releasing on it goes
@@ -71,6 +76,7 @@ struct ChromeTabSwitcherPolicy {
                 return (false, [])
             }
             tabs = Array(snapshot.prefix(Self.limit))
+            reserve = Array(snapshot.dropFirst(Self.limit))
             origin = chromeInFront ? tabs[0].id : Self.nowhere
             index = shift ? tabs.count - 1 : (chromeInFront ? 1 : 0)
             revealed = false
@@ -86,7 +92,7 @@ struct ChromeTabSwitcherPolicy {
         case Self.left, Self.backtick: return (true, move(-1))
         case Self.escape: return (true, end())
         case Self.returnKey, Self.enter: return (true, commit())
-        case Self.w: return (true, closeSelected())
+        case Self.w, Self.delete, Self.forwardDelete: return (true, close(index))
         default: return (true, [])          // as in ⌘Tab: other keys do nothing
         }
     }
@@ -117,6 +123,23 @@ struct ChromeTabSwitcherPolicy {
         return commit()
     }
 
+    /// The ✕ on a cell (or ⌥W / ⌥⌫ for the selected one): close that tab and
+    /// let the next recent one join at the end. The strip stays up.
+    mutating func close(_ i: Int) -> [Effect] {
+        guard isActive, tabs.indices.contains(i) else { return [] }
+        let closed = tabs.remove(at: i).id
+        if !reserve.isEmpty { tabs.append(reserve.removeFirst()) }
+        // Nothing left to choose between: only "where I am" remains (or nothing).
+        guard tabs.count >= (origin == Self.nowhere ? 1 : 2) else {
+            tabs = []
+            return [.close(closed), .hide]
+        }
+        if i < index { index -= 1 }
+        index = min(index, tabs.count - 1)
+        revealed = true
+        return [.close(closed), .show(tabs: tabs, index: index)]
+    }
+
     /// Give up without going anywhere.
     mutating func end() -> [Effect] {
         guard isActive else { return [] }
@@ -137,16 +160,5 @@ struct ChromeTabSwitcherPolicy {
         let effects: [Effect] = target == origin ? [.hide] : [.activate(target), .hide]
         tabs = []
         return effects
-    }
-
-    private mutating func closeSelected() -> [Effect] {
-        let closed = tabs.remove(at: index).id
-        guard tabs.count >= 2 else {
-            tabs = []
-            return [.close(closed), .hide]
-        }
-        index = min(index, tabs.count - 1)
-        revealed = true
-        return [.close(closed), .show(tabs: tabs, index: index)]
     }
 }

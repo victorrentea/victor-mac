@@ -26,9 +26,10 @@ final class ChromeTabSwitcherOverlay {
     /// Height over width of the picture's frame — a browser window's top part.
     private static let thumbAspect: CGFloat = 0.62
     private static let inset: CGFloat = 8          // plate around the picture
-    /// Favicon 36 pt, title 26 pt — doubled on 2026-12-12 (Victor: *"mărește cu
-    /// 100% mărimea rândului de text de sub + faviconul"*).
-    private static let titleRow: CGFloat = 50
+    /// Favicon 29 pt, title 21 pt: doubled from 18/13 on 2026-12-12 (Victor:
+    /// *"mărește cu 100% mărimea rândului de text de sub + faviconul"*), then
+    /// *"-20%"* the same evening.
+    private static let titleRow: CGFloat = 42
     private static let padding: CGFloat = 14
 
     private final class StripPanel: NSPanel {
@@ -70,6 +71,30 @@ final class ChromeTabSwitcherOverlay {
         }
     }
 
+    /// The ✕ in a cell's corner, there only while the pointer is over the cell:
+    /// closes that tab without leaving the strip.
+    private final class CloseButton: NSView {
+        var onClick: (() -> Void)?
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor(white: 0, alpha: 0.75).setFill()
+            NSBezierPath(ovalIn: bounds).fill()
+            NSColor(white: 1, alpha: 0.6).setStroke()
+            NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75)).stroke()
+            let arm = bounds.width * 0.2
+            let cross = NSBezierPath()
+            cross.move(to: NSPoint(x: bounds.midX - arm, y: bounds.midY - arm))
+            cross.line(to: NSPoint(x: bounds.midX + arm, y: bounds.midY + arm))
+            cross.move(to: NSPoint(x: bounds.midX - arm, y: bounds.midY + arm))
+            cross.line(to: NSPoint(x: bounds.midX + arm, y: bounds.midY - arm))
+            cross.lineWidth = 2.2
+            cross.lineCapStyle = .round
+            NSColor.white.setStroke()
+            cross.stroke()
+        }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { onClick?() }
+    }
+
     /// One tab. Reports the pointer **moving** over it, not entering it: a cell
     /// rebuilt under a resting pointer would otherwise snatch the selection
     /// back from the keyboard on every Tab — ⌘Tab ignores a still mouse too.
@@ -77,6 +102,8 @@ final class ChromeTabSwitcherOverlay {
         var index = 0
         var onHover: ((Int) -> Void)?
         var onClick: ((Int) -> Void)?
+        var onClose: ((Int) -> Void)?
+        let close = CloseButton()
         let thumb = ThumbView()
         let favicon = NSImageView()
         let label = NSTextField(labelWithString: "")
@@ -90,12 +117,17 @@ final class ChromeTabSwitcherOverlay {
             thumb.frame = NSRect(x: inset, y: row + 2, width: frame.width - inset * 2,
                                  height: frame.height - row - 2 - inset)
             favicon.imageScaling = .scaleProportionallyUpOrDown
-            favicon.frame = NSRect(x: inset + 1, y: 8, width: 36, height: 36)
-            label.font = .systemFont(ofSize: 26, weight: .medium)
+            favicon.frame = NSRect(x: inset + 1, y: 7, width: 29, height: 29)
+            label.font = .systemFont(ofSize: 21, weight: .medium)
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
-            label.frame = NSRect(x: inset + 46, y: 9, width: frame.width - inset * 2 - 46, height: 34)
+            label.frame = NSRect(x: inset + 38, y: 7, width: frame.width - inset * 2 - 38, height: 28)
             addSubview(thumb); addSubview(favicon); addSubview(label)
+            // Top-left, where macOS puts a close button.
+            close.frame = NSRect(x: inset + 6, y: frame.height - inset - 6 - 28, width: 28, height: 28)
+            close.isHidden = true
+            close.onClick = { [weak self] in if let self { self.onClose?(self.index) } }
+            addSubview(close)
         }
         required init?(coder: NSCoder) { fatalError() }
 
@@ -107,18 +139,20 @@ final class ChromeTabSwitcherOverlay {
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { onClick?(index) }
-        override func mouseMoved(with event: NSEvent) { onHover?(index) }
+        override func mouseMoved(with event: NSEvent) { close.isHidden = false; onHover?(index) }
+        override func mouseExited(with event: NSEvent) { close.isHidden = true }
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
             // `.activeAlways`: the panel is never key and this app never active.
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect],
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                            owner: self, userInfo: nil))
         }
     }
 
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
+    var onClose: ((Int) -> Void)?
 
     private var panel: StripPanel?
     private var cells: [CellView] = []
@@ -142,7 +176,11 @@ final class ChromeTabSwitcherOverlay {
         }
         for cell in cells { cell.paint(selected: cell.index == index) }
         panel?.orderFrontRegardless()
-        if forTest { writeSnapshot() }
+        if forTest {
+            // No pointer in a test run: show the ✕ where it would be, on the selected cell.
+            for cell in cells { cell.close.isHidden = cell.index != index }
+            writeSnapshot()
+        }
     }
 
     func hide() {
@@ -195,6 +233,7 @@ final class ChromeTabSwitcherOverlay {
             cell.label.stringValue = tab.title
             cell.onHover = { [weak self] i in self?.onHover?(i) }
             cell.onClick = { [weak self] i in self?.onClick?(i) }
+            cell.onClose = { [weak self] i in self?.onClose?(i) }
             glass.addSubview(cell)
             return cell
         }

@@ -189,6 +189,13 @@ final class ChromeTabSwitcher {
                     guard let self else { return }
                     self.overlay.onHover = { [weak self] i in self?.pointer(i, click: false) }
                     self.overlay.onClick = { [weak self] i in self?.pointer(i, click: true) }
+                    self.overlay.onClose = { [weak self] i in
+                        guard let self else { return }
+                        self.lock.lock()
+                        let effects = self.policy.close(i)
+                        self.lock.unlock()
+                        self.run(effects)
+                    }
                     self.overlay.show(tabs: tabs, thumbs: shots, index: index, forTest: test)
                 }
             case .hide:
