@@ -1,10 +1,10 @@
 import Foundation
 
-/// The rules of ⌃Tab in Chrome: ⌘Tab's gesture, for tabs.
+/// The rules of ⌥Tab in Chrome: ⌘Tab's gesture, for tabs.
 ///
-/// Hold ⌃, tap Tab: the strip opens on the *previous* tab; each further Tab
-/// moves on, ⇧Tab and ← go back, releasing ⌃ goes to the selected tab. A quick
-/// ⌃Tab — released before `revealDelay` — flips to the previous tab with no
+/// Hold ⌥, tap Tab: the strip opens on the *previous* tab; each further Tab
+/// moves on, ⇧Tab and ← go back, releasing ⌥ goes to the selected tab. A quick
+/// ⌥Tab — released before `revealDelay` — flips to the previous tab with no
 /// strip at all, exactly as a quick ⌘Tab flips apps.
 ///
 /// Pure state: the keys come from `EventTapManager`, the list from the Chrome
@@ -31,30 +31,32 @@ struct ChromeTabSwitcherPolicy {
 
     /// Victor, 2026-12-12: twelve was fine, "even smaller" better.
     static let limit = 8
-    /// How long ⌃ must stay down before the strip is drawn.
+    /// How long ⌥ must stay down before the strip is drawn.
     static let revealDelay: TimeInterval = 0.15
 
     static let tab = 48, escape = 53, left = 123, right = 124, w = 13, backtick = 50
     static let returnKey = 36, enter = 76
 
     /// The gesture's own copy of the list, frozen when it began: the order must
-    /// not shift under the selection while ⌃ is held. Empty = no gesture.
+    /// not shift under the selection while ⌥ is held. Empty = no gesture.
     private(set) var tabs: [Tab] = []
     private(set) var index = 0
     private(set) var revealed = false
     /// The tab that was in front when the gesture began — releasing on it goes
-    /// nowhere. An id rather than "index 0", because ⌃W can close it.
+    /// nowhere. An id rather than "index 0", because ⌥W can close it.
     private var origin = -1
 
     var isActive: Bool { !tabs.isEmpty }
 
-    /// A key went down. `eligible` = our Chrome is the app in front and its
+    /// A key went down. `held` = ⌥ is down (the gesture's modifier — it was ⌃
+    /// for its first hour, 2026-12-12; Victor: *"poate fi opt-tab, nu ctrl-tab?"*).
+    /// `eligible` = our Chrome is the app in front and its
     /// extension is on the line; `snapshot` = its latest list, most recent first.
     /// Returns whether the key is swallowed.
-    mutating func keyDown(_ key: Int, control: Bool, shift: Bool, otherModifiers: Bool,
+    mutating func keyDown(_ key: Int, held: Bool, shift: Bool, otherModifiers: Bool,
                           eligible: Bool, snapshot: [Tab]) -> (swallow: Bool, effects: [Effect]) {
         guard isActive else {
-            guard key == Self.tab, control, !otherModifiers, eligible, snapshot.count >= 2 else {
+            guard key == Self.tab, held, !otherModifiers, eligible, snapshot.count >= 2 else {
                 return (false, [])
             }
             tabs = Array(snapshot.prefix(Self.limit))
@@ -63,9 +65,9 @@ struct ChromeTabSwitcherPolicy {
             revealed = false
             return (true, [.armReveal])
         }
-        // ⌃ is no longer down but we never saw it come up (the tap was disabled
+        // ⌥ is no longer down but we never saw it come up (the tap was disabled
         // for a moment). Let go of the keyboard rather than swallow it forever.
-        guard control else { return (false, end()) }
+        guard held else { return (false, end()) }
 
         switch key {
         case Self.tab: return (true, move(shift ? -1 : 1))
@@ -81,7 +83,7 @@ struct ChromeTabSwitcherPolicy {
     /// Swallowed while the gesture runs, so Chrome never sees half a keystroke.
     func swallowsKeyUp() -> Bool { isActive }
 
-    mutating func controlReleased() -> [Effect] {
+    mutating func modifierReleased() -> [Effect] {
         isActive ? commit() : []
     }
 

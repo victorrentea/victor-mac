@@ -1,6 +1,6 @@
 import AppKit
 
-/// ⌃Tab in Chrome → a ⌘Tab-style strip of the recently used tabs.
+/// ⌥Tab in Chrome → a ⌘Tab-style strip of the recently used tabs.
 ///
 /// The glue between three things that live on three threads: the event tap
 /// (which must be told *synchronously* whether a key is swallowed), the Chrome
@@ -8,7 +8,7 @@ import AppKit
 /// main thread. The rules are `ChromeTabSwitcherPolicy`; this class only holds
 /// its state under a lock and carries out what it decides.
 ///
-/// **Why not in Chrome.** An extension cannot bind ⌃Tab at all, cannot see ⌃
+/// **Why not in Chrome.** An extension cannot bind a Tab chord at all, cannot see ⌥
 /// being released, and anything it draws lives in a page — so not over the
 /// address bar, a `chrome://` page or a PDF. The tap sees the key before Chrome
 /// does, wherever the focus is.
@@ -16,7 +16,7 @@ import AppKit
 /// **When it steps aside.** No extension on the line, a Chrome that is not
 /// Victor's (Playwright, another profile — the extension reports its own
 /// windows unfocused), or fewer than two tabs: the key goes through untouched
-/// and Chrome does its own ⌃Tab.
+/// and Chrome does its own ⌥Tab.
 final class ChromeTabSwitcher {
     private let lock = NSLock()
     private var policy = ChromeTabSwitcherPolicy()
@@ -45,7 +45,7 @@ final class ChromeTabSwitcher {
             let live = Set(snapshot.map(\.id) + policy.tabs.map(\.id) + [id])
             thumbs = thumbs.filter { live.contains($0.key) }
         }
-        // The photo of "where I am" is taken as ⌃Tab goes down and lands a
+        // The photo of "where I am" is taken as ⌥Tab goes down and lands a
         // moment after the strip is drawn: redraw with it.
         let redraw: [ChromeTabSwitcherPolicy.Effect] = policy.revealed && policy.tabs.contains { $0.id == id }
             ? [.show(tabs: policy.tabs, index: policy.index)] : []
@@ -72,9 +72,9 @@ final class ChromeTabSwitcher {
         }
         let result = policy.keyDown(
             keyCode,
-            control: flags.contains(.maskControl),
+            held: flags.contains(.maskAlternate),
             shift: flags.contains(.maskShift),
-            otherModifiers: flags.contains(.maskCommand) || flags.contains(.maskAlternate),
+            otherModifiers: flags.contains(.maskCommand) || flags.contains(.maskControl),
             eligible: chromeFocused && frontmostBundleId == OfficialChrome.bundleID,
             snapshot: snapshot)
         lock.unlock()
@@ -82,10 +82,10 @@ final class ChromeTabSwitcher {
         return result.swallow
     }
 
-    func flagsChanged(control: Bool) {
-        guard !control else { return }
+    func flagsChanged(option: Bool) {
+        guard !option else { return }
         lock.lock()
-        let effects = policy.controlReleased()
+        let effects = policy.modifierReleased()
         lock.unlock()
         run(effects)
     }
@@ -99,7 +99,7 @@ final class ChromeTabSwitcher {
         // `key-*`: the real thing — the keys are posted at the HID level by this
         // app (which holds Accessibility; an agent's shell does not) and come
         // back through the tap like a hand's. The only way to check that the
-        // tap gets ⌃Tab before Chrome does. Takes the keyboard: run it under
+        // tap gets ⌥Tab before Chrome does. Takes the keyboard: run it under
         // `hands-off`, with Chrome in front.
         if action.hasPrefix("key-") {
             Self.post(String(action.dropFirst(4)))
@@ -109,12 +109,12 @@ final class ChromeTabSwitcher {
         var effects: [ChromeTabSwitcherPolicy.Effect] = []
         switch action {
         case "tab", "shift-tab":
-            effects = policy.keyDown(ChromeTabSwitcherPolicy.tab, control: true, shift: action == "shift-tab",
+            effects = policy.keyDown(ChromeTabSwitcherPolicy.tab, held: true, shift: action == "shift-tab",
                                      otherModifiers: false, eligible: true, snapshot: snapshot).effects
         case "close":
-            effects = policy.keyDown(ChromeTabSwitcherPolicy.w, control: true, shift: false,
+            effects = policy.keyDown(ChromeTabSwitcherPolicy.w, held: true, shift: false,
                                      otherModifiers: false, eligible: true, snapshot: snapshot).effects
-        case "release": effects = policy.controlReleased()
+        case "release": effects = policy.modifierReleased()
         case "esc": effects = policy.end()
         default: break
         }
@@ -135,26 +135,26 @@ final class ChromeTabSwitcher {
 
     private static func post(_ what: String) {
         let source = CGEventSource(stateID: .hidSystemState)
-        func control(_ down: Bool) {
+        func option(_ down: Bool) {
             guard let e = CGEvent(source: source) else { return }
             e.type = .flagsChanged
-            e.setIntegerValueField(.keyboardEventKeycode, value: 59)
-            e.flags = down ? .maskControl : []
+            e.setIntegerValueField(.keyboardEventKeycode, value: 58)
+            e.flags = down ? .maskAlternate : []
             e.post(tap: .cghidEventTap)
         }
         func tab() {
             for down in [true, false] {
                 guard let e = CGEvent(keyboardEventSource: source, virtualKey: 48, keyDown: down) else { return }
-                e.flags = .maskControl
+                e.flags = .maskAlternate
                 e.post(tap: .cghidEventTap)
                 usleep(20_000)
             }
         }
         switch what {
-        case "hold": control(true); usleep(30_000); tab()
+        case "hold": option(true); usleep(30_000); tab()
         case "tab": tab()
-        case "release": control(false)
-        case "quick": control(true); usleep(30_000); tab(); usleep(30_000); control(false)
+        case "release": option(false)
+        case "quick": option(true); usleep(30_000); tab(); usleep(30_000); option(false)
         default: break
         }
     }

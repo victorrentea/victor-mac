@@ -1,12 +1,12 @@
 import AppKit
 
-/// The ⌃Tab strip: ⌘Tab's bar, with a picture of each page where ⌘Tab has an
+/// The ⌥Tab strip: ⌘Tab's bar, with a picture of each page where ⌘Tab has an
 /// app icon.
 ///
 /// A dark translucent bar in the middle of the screen Chrome is on, one cell
 /// per tab, the selected one on a lighter rounded plate. **It never takes
 /// focus** (`.nonactivatingPanel`, keys arrive through the tap), so Chrome's
-/// own focus — the address bar, a form field — is where it was when ⌃ is let go
+/// own focus — the address bar, a form field — is where it was when ⌥ is let go
 /// on the same tab.
 ///
 /// **Two departures from ⌘Tab**, both because tabs are not apps. Each cell is a

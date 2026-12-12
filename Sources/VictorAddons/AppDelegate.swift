@@ -37,7 +37,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var coreAudioManager: CoreAudioManager?
     /// 🎵 Pushes the dictation window to the Chrome extension that pauses music.
     private var chromeBridge: ChromeBridge?
-    /// ⌃Tab in Chrome → ⌘Tab-style strip of recent tabs.
+    /// ⌥Tab in Chrome → ⌘Tab-style strip of recent tabs.
     private var chromeTabSwitcher: ChromeTabSwitcher?
     /// 🔊 Grabs the default output the moment the JBL speakers connect.
     private var outputRouter: OutputRouter?

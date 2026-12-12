@@ -1,7 +1,7 @@
 import XCTest
 @testable import VictorAddons
 
-/// The ⌃Tab gesture's rules. What matters most here is what is **swallowed**:
+/// The ⌥Tab gesture's rules. What matters most here is what is **swallowed**:
 /// a key wrongly kept is a keyboard that stopped working in Chrome, a key
 /// wrongly let through is Chrome switching tabs behind the strip.
 final class ChromeTabSwitcherPolicyTests: XCTestCase {
@@ -9,10 +9,10 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
 
     private func tabs(_ n: Int) -> [P.Tab] { (1...n).map { P.Tab(id: $0, title: "t\($0)", icon: nil) } }
 
-    private func press(_ p: inout P, _ key: Int = P.tab, control: Bool = true, shift: Bool = false,
+    private func press(_ p: inout P, _ key: Int = P.tab, held: Bool = true, shift: Bool = false,
                        other: Bool = false, eligible: Bool = true, snapshot: [P.Tab]? = nil)
         -> (swallow: Bool, effects: [P.Effect]) {
-        p.keyDown(key, control: control, shift: shift, otherModifiers: other, eligible: eligible,
+        p.keyDown(key, held: held, shift: shift, otherModifiers: other, eligible: eligible,
                   snapshot: snapshot ?? tabs(4))
     }
 
@@ -23,9 +23,9 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         XCTAssertFalse(press(&p, eligible: false).swallow)
         XCTAssertFalse(press(&p, snapshot: tabs(1)).swallow)
         XCTAssertFalse(press(&p, snapshot: []).swallow)
-        XCTAssertFalse(press(&p, control: false).swallow, "a plain Tab")
-        XCTAssertFalse(press(&p, other: true).swallow, "⌘⌃Tab is someone else's")
-        XCTAssertFalse(press(&p, P.w).swallow, "⌃W with no strip is Chrome's")
+        XCTAssertFalse(press(&p, held: false).swallow, "a plain Tab")
+        XCTAssertFalse(press(&p, other: true).swallow, "⌘⌥Tab is someone else's")
+        XCTAssertFalse(press(&p, P.w).swallow, "⌥W with no strip is Chrome's")
         XCTAssertFalse(p.isActive)
         XCTAssertFalse(p.swallowsKeyUp())
     }
@@ -37,7 +37,7 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         let down = press(&p)
         XCTAssertTrue(down.swallow)
         XCTAssertEqual(down.effects, [.armReveal])
-        XCTAssertEqual(p.controlReleased(), [.activate(2), .hide])
+        XCTAssertEqual(p.modifierReleased(), [.activate(2), .hide])
         XCTAssertEqual(p.revealDue(), [], "the timer of a finished gesture draws nothing")
         XCTAssertFalse(p.isActive)
     }
@@ -54,7 +54,7 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         XCTAssertEqual(press(&p, shift: true).effects, [.show(tabs: tabs(4), index: 3)])
         XCTAssertEqual(press(&p, P.left).effects, [.show(tabs: tabs(4), index: 2)])
         XCTAssertEqual(press(&p, P.right).effects, [.show(tabs: tabs(4), index: 3)])
-        XCTAssertEqual(p.controlReleased(), [.activate(4), .hide])
+        XCTAssertEqual(p.modifierReleased(), [.activate(4), .hide])
     }
 
     func testSecondTabBeforeTheDelayShowsTheStripAtOnce() {
@@ -67,13 +67,13 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
     func testShiftTabStartsFromTheOldest() {
         var p = P()
         _ = press(&p, shift: true)
-        XCTAssertEqual(p.controlReleased(), [.activate(4), .hide])
+        XCTAssertEqual(p.modifierReleased(), [.activate(4), .hide])
     }
 
     func testReleasingOnTheCurrentTabGoesNowhere() {
         var p = P()
         _ = press(&p); _ = press(&p, shift: true)
-        XCTAssertEqual(p.controlReleased(), [.hide])
+        XCTAssertEqual(p.modifierReleased(), [.hide])
     }
 
     func testTheListIsFrozenForTheGestureAndCappedAtTheLimit() {
@@ -96,29 +96,29 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         let esc = press(&p, P.escape)
         XCTAssertTrue(esc.swallow)
         XCTAssertEqual(esc.effects, [.hide])
-        XCTAssertEqual(p.controlReleased(), [], "nothing left to commit")
+        XCTAssertEqual(p.modifierReleased(), [], "nothing left to commit")
     }
 
-    /// The tap can miss ⌃ coming up (macOS disables a slow tap for a moment).
-    /// The next key without ⌃ must end the gesture and reach the app — the
+    /// The tap can miss ⌥ coming up (macOS disables a slow tap for a moment).
+    /// The next key without ⌥ must end the gesture and reach the app — the
     /// alternative is a keyboard that is swallowed until a restart.
-    func testAKeyWithoutControlEndsAStuckGestureAndPasses() {
+    func testAKeyWithoutTheModifierEndsAStuckGestureAndPasses() {
         var p = P()
         _ = press(&p)
-        let typed = press(&p, 0, control: false)
+        let typed = press(&p, 0, held: false)
         XCTAssertFalse(typed.swallow)
         XCTAssertEqual(typed.effects, [.hide])
         XCTAssertFalse(p.isActive)
     }
 
-    // MARK: ⌃W
+    // MARK: ⌥W
 
     func testWClosesTheSelectedTabAndKeepsWalking() {
         var p = P()
         _ = press(&p)                                  // on tab 2
         let closed = press(&p, P.w)
         XCTAssertEqual(closed.effects, [.close(2), .show(tabs: [tabs(4)[0], tabs(4)[2], tabs(4)[3]], index: 1)])
-        XCTAssertEqual(p.controlReleased(), [.activate(3), .hide])
+        XCTAssertEqual(p.modifierReleased(), [.activate(3), .hide])
     }
 
     func testClosingDownToOneTabEndsTheGesture() {
@@ -134,7 +134,7 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
         var p = P()
         _ = press(&p); _ = press(&p, shift: true)      // back on the origin, tab 1
         _ = press(&p, P.w)
-        XCTAssertEqual(p.controlReleased(), [.activate(2), .hide])
+        XCTAssertEqual(p.modifierReleased(), [.activate(2), .hide])
     }
 
     // MARK: the mouse

@@ -167,7 +167,7 @@ class EventTapManager {
     /// Prompts tab.
     var onSendSelectionAsPrompt: (() -> Void)?
 
-    /// ⌃Tab in Chrome → the recently-used-tabs strip. Asked synchronously, on
+    /// ⌥Tab in Chrome → the recently-used-tabs strip. Asked synchronously, on
     /// this tap's thread, whether a key is its own (`ChromeTabSwitcher`).
     var chromeTabSwitcher: ChromeTabSwitcher?
 
@@ -737,18 +737,24 @@ private let VK_I: CGKeyCode = 0x22
             }
         }
 
-        // ⌃Tab in Chrome, and every key while its strip is up. First in line:
+        // ⌥Tab in Chrome, and every key while its strip is up. First in line:
         // for the length of that hold the keyboard means one thing.
         if type == .keyDown || type == .keyUp, let switcher = chromeTabSwitcher,
            switcher.key(down: type == .keyDown,
                         keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)),
                         flags: event.flags, frontmostBundleId: currentFrontmost()?.bundleId) {
+            if type == .keyDown {
+                // ⌥ is also the emoji cheat-sheet's hold and the picker's double
+                // tap: this hold was neither, say so as any ⌥ shortcut does below.
+                optionDoubleTap.interrupt()
+                DispatchQueue.main.async { [weak self] in self?.onKeyDownWhileModifierHeld?() }
+            }
             return nil
         }
 
         if type == .flagsChanged {
             let flags = event.flags
-            chromeTabSwitcher?.flagsChanged(control: flags.contains(.maskControl))
+            chromeTabSwitcher?.flagsChanged(option: flags.contains(.maskAlternate))
             let hasOpt = flags.contains(.maskAlternate)
             let hasShift = flags.contains(.maskShift)
             let hasCmdFlag = flags.contains(.maskCommand)

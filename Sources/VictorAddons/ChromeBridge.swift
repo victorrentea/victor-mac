@@ -39,7 +39,7 @@ final class ChromeBridge {
     /// How many tabs each client last said are making sound (`audible`). A
     /// client that never reported is absent — "unknown", not "silent".
     private var audibleTabs: [UUID: Int] = [:]
-    /// ⌃Tab (`ChromeTabSwitcher`): the extension's recently used tabs, pushed on
+    /// ⌥Tab (`ChromeTabSwitcher`): the extension's recently used tabs, pushed on
     /// every change, and whether one of its windows has Chrome's focus. Called
     /// on `queue`; an empty list when the client that sent them goes away.
     var onTabs: (([ChromeTabSwitcherPolicy.Tab], Bool) -> Void)?
@@ -229,7 +229,7 @@ final class ChromeBridge {
         return listeners > 0
     }
 
-    /// ⌃Tab's word to the extension: `tab-activate`, `tab-close`, or
+    /// ⌥Tab's word to the extension: `tab-activate`, `tab-close`, or
     /// `tabs-capture` (photograph the tab in front; `id` unused).
     /// Never blocks — it is called from the event tap's thread.
     func sendTabCommand(_ type: String, id: Int) {
