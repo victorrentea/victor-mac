@@ -29,7 +29,8 @@ enum WhatsAppSender {
 
     // MARK: - Send
 
-    /// Blocking, up to ~20 s. Never call on the main thread.
+    /// Blocking: ~2 s with WhatsApp running, up to ~90 s when it has to be started first.
+    /// Never call on the main thread.
     static func send(phone: String, text: String) -> Outcome {
         let digits = phone.filter(\.isNumber)
         guard digits.count >= 9, digits.count <= 15 else { return Outcome(ok: false, detail: "bad phone: \(phone)") }
@@ -45,6 +46,8 @@ enum WhatsAppSender {
         // URLComponents leaves "+" alone, and WhatsApp reads it as a space.
         comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = comps.url else { return Outcome(ok: false, detail: "could not build the link") }
+        if let failure = startIfNeeded() { return Outcome(ok: false, detail: failure) }
+
         // One left over from an earlier refusal would swallow this link; give its sheet time to close.
         if dismissAlert() != nil { Thread.sleep(forTimeInterval: 1.0) }
         // In the background: the chat changes and the box fills without WhatsApp coming to the
@@ -103,6 +106,37 @@ enum WhatsAppSender {
             if let mine { return Outcome(ok: true, detail: "sent to +\(digits) (chat: \(chat)) — \(mine.suffix(60))") }
         }
         return Outcome(ok: false, detail: "pressed Send in chat \(chat) but could not confirm the message there")
+    }
+
+    /// WhatsApp closed (after a reboot, or quit by hand) must not cost a scheduled message:
+    /// it is launched here, in the background, and the send waits for its chat list. The
+    /// link alone would also launch it, but then the 15 s the box is given to fill would
+    /// have to cover a cold start and the first sync.
+    private static let chatListId = "ChatListView_TableView"
+
+    private static func startIfNeeded() -> String? {
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).isEmpty { return nil }
+        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
+            return "WhatsApp is not installed"
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        let launched = DispatchSemaphore(value: 0)
+        var launchError: Error?
+        NSWorkspace.shared.openApplication(at: appURL, configuration: config) { _, error in launchError = error; launched.signal() }
+        guard launched.wait(timeout: .now() + 20) == .success, launchError == nil else {
+            return "WhatsApp could not be started: \(launchError?.localizedDescription ?? "timeout")"
+        }
+        let ready = Date().addingTimeInterval(45)
+        while Date() < ready {
+            Thread.sleep(forTimeInterval: 0.5)
+            if let app = runningApp(), let win = mainWindow(app),
+               find(in: win, where: { string($0, kAXIdentifierAttribute) == chatListId }) != nil {
+                Thread.sleep(forTimeInterval: 3)   // the list is drawn before the app takes links
+                return nil
+            }
+        }
+        return "WhatsApp was started but its chat list did not appear in 45 s (logged out, or no window)"
     }
 
     // MARK: - What is what in WhatsApp's window

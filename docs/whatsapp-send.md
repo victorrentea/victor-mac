@@ -11,6 +11,8 @@ does. The first version (13 Dec 2026, morning) had Codex computer use press it: 
 and 1-2 minutes with WhatsApp in front. This one has no LLM and takes ~2 s.
 
 How:
+0. WhatsApp not running → it is launched in the background (`openApplication`, `activates = false`)
+   and the send waits up to 45 s for `ChatListView_TableView`, then 3 s more.
 1. `whatsapp://send?phone=…&text=…` opened with `activates = false`: WhatsApp itself resolves
    the number and prefills the box, **without coming to the front** (measured: Chrome stayed
    frontmost). No search box, no typing.
