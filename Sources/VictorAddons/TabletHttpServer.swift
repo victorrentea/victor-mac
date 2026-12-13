@@ -50,6 +50,9 @@ case testTerminalFont
         case testWhatsAppAX
         /// …and the send itself: `POST /whatsapp/send?phone=<digits>`, body = the text.
         case whatsAppSend(phone: String)
+        /// ⏰ `WhatsAppLaterButton`: what it sees; with `?at=<wa-later time>`, queue the open
+        /// chat's draft as its menu would.
+        case testWhatsAppLater(at: String?)
         /// 🔍 Victor Search (⌘⌃3): toggle / open / close / state. `button`: asked by
         /// the font bar's 🔍 button, whose click has just closed it.
         case victorSearch(SlideSearch.Action, button: Bool, query: String? = nil, mode: SearchMode? = nil)
@@ -677,8 +680,25 @@ case testTerminalFont
         }
 
         // 💬→📱 WhatsApp: AX round-trips to another app, up to ~20 s for a send. Never on main.
+        if path.hasPrefix("/test/whatsapp/later-input") {
+            let what = Self.parsePathAndQuery(path).1.first(where: { $0.name == "do" })?.value ?? ""
+            return (200, "application/json", Data(WhatsAppLaterButton.shared.debugInput(what).utf8))
+        }
+        if path.hasPrefix("/test/whatsapp/press") {
+            let items = Self.parsePathAndQuery(path).1
+            let pressed = WhatsAppSender.debugPress(identifier: items.first(where: { $0.name == "id" })?.value,
+                                                    description: items.first(where: { $0.name == "desc" })?.value)
+            return (200, "application/json", Data("{\"pressed\":\(pressed)}".utf8))
+        }
+        if path.hasPrefix("/test/whatsapp/cancel-voice") {
+            return (200, "application/json", Data("{\"cancelled\":\(WhatsAppSender.cancelVoiceDraft())}".utf8))
+        }
         if case .testWhatsAppAX = route {
             return (200, "text/plain; charset=utf-8", Data(WhatsAppSender.dump().utf8))
+        }
+        if case .testWhatsAppLater(let at) = route {
+            let body = at.map { WhatsAppLaterButton.shared.debugSchedule(at: $0) } ?? WhatsAppLaterButton.shared.debugJSON()
+            return (200, "application/json", Data(body.utf8))
         }
         if case .whatsAppSend(let phone) = route {
             let outcome = WhatsAppSender.send(phone: phone, text: requestBody)
@@ -691,7 +711,7 @@ case testTerminalFont
 
         DispatchQueue.main.sync {
             switch route {
-            case .proxied, .mirrorProxied, .testWhatsAppAX, .whatsAppSend:
+            case .proxied, .mirrorProxied, .testWhatsAppAX, .whatsAppSend, .testWhatsAppLater:
                 break   // handled above, before the main-thread hop
             case .effectsEvent(let type, let params):
                 self.onEffectsEvent?(type, params)
@@ -1304,6 +1324,8 @@ case testTerminalFont
         case "/whatsapp/send":
             guard let phone = queryItems.first(where: { $0.name == "phone" })?.value, !phone.isEmpty else { return .unknown }
             return .whatsAppSend(phone: phone)
+        case "/test/whatsapp/later":
+            return .testWhatsAppLater(at: queryItems.first(where: { $0.name == "at" })?.value)
         case "/test/state":
             return .testState
         case "/test/audio/playing":

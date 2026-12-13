@@ -33,3 +33,44 @@ actions): read it again when a WhatsApp update renames the identifiers above (26
 
 The rate limit (90 s apart, 6 an hour) and the queue live in the caller, `bin/wa-desktop` and
 `bin/wa-later`, not here.
+
+## ⏰ "Send later" button over WhatsApp (`WhatsAppLaterButton`)
+
+A 34 pt disc with ⏰, drawn by this app **above WhatsApp's Send button**, only while WhatsApp
+is frontmost and its message box holds a draft. WhatsApp is native: nothing can be added
+inside its window, so this is a non-activating `.floating` panel that follows the box through
+AX (one full look every 2 s, the box's value and frame every 0.4 s in between; the timer
+runs only while WhatsApp is in front). It covers the time and ticks of the newest bubble:
+the one free spot in that corner. WhatsApp's own "Go to most recent message" floats there
+while scrolled up; then the ⏰ moves one slot to its left.
+
+Click → a menu: in 15 minutes, in 1 hour, today at 8:00 / 12:00 / 18:30 / 21:00 (those still
+ahead), tomorrow at 8:00 / 9:00, Other time… (a field taking `wa-later --at` syntax). Then:
+
+1. The recipient becomes a **number**. A chat that is not a saved contact is titled by it.
+   For a name, the header is pressed, the number is read from the contact info sheet
+   (`contact-info-view-name-number-view`: "+40 725 177 787" under the name; for yourself the
+   heading is "+40 720 019 564 (You)") and the sheet is closed again. A group has no number
+   and is refused.
+2. `~/.local/bin/wa-later <digits> <text> --at <when>` queues it; the chat's name is left in
+   the job folder (`name`) for `wa-later list`.
+3. The box is emptied with **⌘A + Delete**, real keys, which is why this runs only with
+   WhatsApp frontmost and the caret in the box. The ⏰ shows ✓ for a moment, with a Tink.
+
+Dead ends, measured on WhatsApp 26.49 (13 Dec 2026), so they are not tried again:
+
+- **Writing the box through AX** (`kAXValueAttribute`, or `kAXSelectedTextAttribute` as an
+  insertion) shows the text but WhatsApp does not count it as typed: the microphone stays
+  where Send should be. Set to "" the same way, the box looks empty and Send still sends
+  the old text. So a chat cannot be filled by title in the background — only the link fills
+  it for real — and the box is cleared with keys.
+- **"The button right of the box"** as a fallback for Send pressed the microphone and
+  recorded a voice message for two minutes (thrown away, never sent). `sendButton` now takes
+  `ChatBar_Send…` by identifier or nothing.
+- The "Starting chat" sheet WhatsApp shows while it resolves a number has one button,
+  **Cancel**: only an alert whose single button is OK is dismissed.
+
+Test hooks: `GET /test/whatsapp/later` (what the button sees, and its slot),
+`…/later?at=17:30` (queue the open chat's draft as the menu would; the clear needs WhatsApp
+frontmost), `/test/whatsapp/press?id=…|desc=…` (press one element, never one named Send),
+`/test/whatsapp/cancel-voice`.

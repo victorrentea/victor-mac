@@ -74,7 +74,12 @@ enum WhatsAppSender {
             }
         }
         guard let box, let window else {
-            return Outcome(ok: false, detail: refusal ?? "the message box never showed the text; nothing sent")
+            // WhatsApp does not let a link overwrite a draft that is already in that chat's box.
+            let held = runningApp().flatMap(mainWindow).flatMap { win in find(in: win, where: { string($0, kAXIdentifierAttribute) == composerId }) }
+                .flatMap { string($0, kAXValueAttribute) }.map(normalise) ?? ""
+            let why = held.isEmpty ? "the message box never showed the text"
+                                   : "the chat already has another draft in its box (“\(held.prefix(40))”), which a link does not replace"
+            return Outcome(ok: false, detail: refusal ?? "\(why); nothing sent")
         }
 
         // 2. The open chat is the one asked for, when its header is a number (a contact that is
@@ -87,13 +92,21 @@ enum WhatsAppSender {
         }
 
         // 3. Send: the button, pressed through AX. No key event, no pointer.
+        // 4. Proof: the box emptied and the text is now one of my bubbles in the chat.
+        return pressAndConfirm(box: box, window: window, wanted: wanted, to: "+\(digits)", chat: chat)
+    }
+
+    private static func openChatTitle(in window: AXUIElement) -> String? {
+        find(in: window, where: { string($0, kAXIdentifierAttribute) == headerId })
+            .flatMap { string($0, kAXDescriptionAttribute) }.map(normalise)
+    }
+
+    private static func pressAndConfirm(box: AXUIElement, window: AXUIElement, wanted: String, to: String, chat: String) -> Outcome {
         guard let button = sendButton(window: window, composer: box) else {
-            return Outcome(ok: false, detail: "Send button not found, text left as a draft")
+            return Outcome(ok: false, detail: "WhatsApp shows no Send button for this text; nothing pressed, text left as a draft")
         }
         let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString)
         guard pressed == .success else { return Outcome(ok: false, detail: "pressing Send failed (AX \(pressed.rawValue)), text left as a draft") }
-
-        // 4. Proof: the box emptied and the text is now one of my bubbles in the chat.
         let probe = String(wanted.prefix(60))
         let sentBy = Date().addingTimeInterval(8)
         while Date() < sentBy {
@@ -103,9 +116,106 @@ enum WhatsAppSender {
             let mine = all(in: win, where: { string($0, kAXIdentifierAttribute) == bubbleId })
                 .compactMap { string($0, kAXDescriptionAttribute).map(normalise) }
                 .last { $0.hasPrefix("Your message") && $0.contains(probe) }
-            if let mine { return Outcome(ok: true, detail: "sent to +\(digits) (chat: \(chat)) — \(mine.suffix(60))") }
+            if let mine { return Outcome(ok: true, detail: "sent to \(to) (chat: \(chat)) — \(mine.suffix(60))") }
         }
         return Outcome(ok: false, detail: "pressed Send in chat \(chat) but could not confirm the message there")
+    }
+
+    // MARK: - The open chat, for the ⏰ button (`WhatsAppLaterButton`)
+
+    struct OpenChat {
+        let title: String          // header: a contact's name, a group's, or "+40 7…" when not saved
+        let text: String           // the draft in the message box, "" when empty
+        let composer: CGRect       // AX coordinates: origin top-left of the primary screen
+        let window: CGRect
+        let scrollDown: CGRect?    // WhatsApp's own "Go to most recent message", when it is up
+    }
+
+    /// One full look at the window (~250 elements). The button polls `draft` in between.
+    static func openChat() -> (chat: OpenChat, box: AXUIElement)? {
+        guard AXIsProcessTrusted(), let app = runningApp(), let window = mainWindow(app), let win = frame(window),
+              let box = find(in: window, where: { string($0, kAXIdentifierAttribute) == composerId }), let boxFrame = frame(box),
+              let title = openChatTitle(in: window) else { return nil }
+        let scroll = find(in: window, where: {
+            string($0, kAXRoleAttribute) == (kAXButtonRole as String) && normalise(string($0, kAXDescriptionAttribute) ?? "") == "Go to most recent message"
+        }).flatMap(frame)
+        return (OpenChat(title: title, text: string(box, kAXValueAttribute) ?? "", composer: boxFrame, window: win, scrollDown: scroll), box)
+    }
+
+    /// The cheap half of `openChat`: the box's text and frame, nil once the element is stale.
+    static func draft(of box: AXUIElement) -> (text: String, frame: CGRect)? {
+        guard let f = frame(box), string(box, kAXIdentifierAttribute) == composerId else { return nil }
+        return (string(box, kAXValueAttribute) ?? "", f)
+    }
+
+    /// The number behind the open chat, for a contact shown by name: read from the contact
+    /// info sheet the header opens, which is closed again at once. Nil for a group (no number).
+    ///
+    /// Why a number at all: the link `whatsapp://send?phone=` is the only way found to put a
+    /// text into the box **in the background** and have WhatsApp count it as typed. Opening the
+    /// chat by its row and writing the box through AX (value, or selected text) shows the text
+    /// but leaves the microphone where Send should be — tried 13 Dec 2026.
+    static func numberOfOpenChat() -> String? {
+        guard let app = runningApp(), let window = mainWindow(app),
+              let header = find(in: window, where: { string($0, kAXIdentifierAttribute) == headerId }) else { return nil }
+        AXUIElementPerformAction(header, kAXPressAction as CFString)
+        var number: String?
+        let until = Date().addingTimeInterval(4)
+        var sheet: AXUIElement?
+        while Date() < until, sheet == nil {
+            Thread.sleep(forTimeInterval: 0.25)
+            sheet = find(in: window, where: { string($0, kAXRoleAttribute) == "AXSheet" })
+        }
+        if let sheet {
+            Thread.sleep(forTimeInterval: 0.3)
+            if let card = find(in: sheet, where: { string($0, kAXIdentifierAttribute) == "contact-info-view-name-number-view" }) {
+                // A contact: its name as a heading, "+40 725 177 787" as a text under it.
+                // Yourself: one heading, "+40 720 019 564 (You)".
+                number = all(in: card, where: { _ in true })
+                    .compactMap { string($0, kAXDescriptionAttribute).map(normalise) }
+                    .compactMap { (words: String) -> String? in
+                        words.range(of: #"\+\d[\d ()-]{8,}"#, options: .regularExpression).map { String(words[$0]) }
+                    }
+                    .first.map { $0.filter(\.isNumber) }
+            }
+            // Contact info, group info, community info: each has its own close button.
+            if let close = find(in: sheet, where: {
+                string($0, kAXRoleAttribute) == (kAXButtonRole as String)
+                    && ((string($0, kAXIdentifierAttribute) ?? "").hasSuffix("_CloseButton") || normalise(string($0, kAXDescriptionAttribute) ?? "").lowercased() == "close")
+            }) {
+                AXUIElementPerformAction(close, kAXPressAction as CFString)
+                let closed = Date().addingTimeInterval(3)
+                while Date() < closed, find(in: window, where: { string($0, kAXRoleAttribute) == "AXSheet" }) != nil { Thread.sleep(forTimeInterval: 0.2) }
+            }
+        }
+        return number.flatMap { $0.count >= 9 ? $0 : nil }
+    }
+
+    /// Empties the box after its text was queued — the way a hand does, ⌘A then Delete,
+    /// because a value written through AX is not what WhatsApp thinks the box holds: set to
+    /// "" that way, the box looks empty and Send still sends the old text. Keys go to
+    /// whatever is in front, so this only runs with WhatsApp frontmost and the caret in the
+    /// box. True when the box is empty and the microphone is back.
+    @discardableResult
+    static func clear(_ box: AXUIElement) -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleId,
+              let app = runningApp(), let window = mainWindow(app) else { return false }
+        AXUIElementSetAttributeValue(box, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        Thread.sleep(forTimeInterval: 0.2)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(box, kAXFocusedAttribute as CFString, &focused) == .success,
+              (focused as? NSNumber)?.boolValue == true else { return false }
+        _ = KeySimulator.waitForModifiersReleased()
+        KeySimulator.cmdA()
+        usleep(80_000)
+        KeySimulator.simulateKeyPress(keyCode: 0x33)   // Delete
+        let until = Date().addingTimeInterval(2)
+        while Date() < until {
+            Thread.sleep(forTimeInterval: 0.2)
+            if normalise(string(box, kAXValueAttribute) ?? "").isEmpty,
+               find(in: window, where: { string($0, kAXIdentifierAttribute) == "ChatBar_VoiceMessageButton" }) != nil { return true }
+        }
+        return false
     }
 
     /// WhatsApp closed (after a reboot, or quit by hand) must not cost a scheduled message:
@@ -141,25 +251,39 @@ enum WhatsAppSender {
 
     // MARK: - What is what in WhatsApp's window
 
-    /// The Send button: a button named "Send" (any language falls back on geometry: the
-    /// button closest to the right of the message box, on its row).
+    /// The Send button, by its identifier and nothing else. It exists only while the box has
+    /// text WhatsApp itself registered; in its place otherwise sits `ChatBar_VoiceMessageButton`.
+    ///
+    /// No fallback by name or position: the first version had one, and when a text written
+    /// through AX did not count as typed, "the button right of the box" was the microphone —
+    /// it started recording a voice message (13 Dec 2026). No Send button = nothing pressed.
     private static func sendButton(window: AXUIElement, composer: AXUIElement) -> AXUIElement? {
-        let buttons = all(in: window, where: { string($0, kAXRoleAttribute) == (kAXButtonRole as String) })
-        if let byId = buttons.first(where: { (string($0, kAXIdentifierAttribute) ?? "").hasPrefix("ChatBar_Send") }) { return byId }
-        let named = buttons.filter {
-            let label = [string($0, kAXDescriptionAttribute), string($0, kAXTitleAttribute), string($0, kAXIdentifierAttribute)]
-                .compactMap { $0?.lowercased() }
-            return label.contains { $0 == "send" || $0 == "trimite" || $0.hasSuffix("sendbutton") || $0 == "send message" }
+        all(in: window, where: { string($0, kAXRoleAttribute) == (kAXButtonRole as String) })
+            .first { (string($0, kAXIdentifierAttribute) ?? "").hasPrefix("ChatBar_Send") }
+    }
+
+    /// Test hook: press the first element with this identifier, or whose description is this.
+    static func debugPress(identifier: String?, description: String?) -> Bool {
+        guard let app = runningApp() else { return false }
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw) == .success, let windows = raw as? [AXUIElement] else { return false }
+        for w in windows {
+            if let el = find(in: w, where: {
+                if (string($0, kAXIdentifierAttribute) ?? "").contains("Send") { return false }   // a hook never sends
+                if let identifier { return string($0, kAXIdentifierAttribute) == identifier }
+                if let description { return normalise(string($0, kAXDescriptionAttribute) ?? "") == description }
+                return false
+            }) { return AXUIElementPerformAction(el, kAXPressAction as CFString) == .success }
         }
-        if named.count == 1 { return named[0] }
-        guard let boxFrame = frame(composer) else { return named.first }
-        let pool = named.isEmpty ? buttons : named
-        return pool
-            .compactMap { b -> (AXUIElement, CGFloat)? in
-                guard let f = frame(b), f.midX > boxFrame.maxX - 4, abs(f.midY - boxFrame.midY) < max(boxFrame.height, 40) else { return nil }
-                return (b, f.midX)
-            }
-            .max { $0.1 < $1.1 }?.0
+        return false
+    }
+
+    /// Throws away a voice message being recorded (`ChatBar_PTTDraft_TrashButton`). True when one was.
+    @discardableResult
+    static func cancelVoiceDraft() -> Bool {
+        guard let app = runningApp(), let window = mainWindow(app),
+              let trash = find(in: window, where: { string($0, kAXIdentifierAttribute) == "ChatBar_PTTDraft_TrashButton" }) else { return false }
+        return AXUIElementPerformAction(trash, kAXPressAction as CFString) == .success
     }
 
     /// WhatsApp answers a link it cannot open ("This link couldn't be opened", a number that
@@ -281,7 +405,8 @@ enum WhatsAppSender {
     /// Whitespace-insensitive comparison: WhatsApp's box and bubbles reflow and trim.
     static func normalise(_ s: String) -> String {
         // WhatsApp prefixes its labels with U+200E; bubbles and the box reflow and trim.
-        String(s.unicodeScalars.filter { !("\u{200E}"..."\u{200F}").contains($0) && !("\u{202A}"..."\u{202E}").contains($0) })
+        String(s.unicodeScalars.filter { !("\u{200E}"..."\u{200F}").contains($0) && !("\u{202A}"..."\u{202E}").contains($0)
+                                         && !("\u{2066}"..."\u{2069}").contains($0) })
             .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
 }

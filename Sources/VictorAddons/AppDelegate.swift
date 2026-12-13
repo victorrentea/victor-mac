@@ -305,6 +305,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         guard !NSScreen.physical.isEmpty else { fatalError("No screens available") }
 
         ClaudeThemeSync.start()
+        WhatsAppLaterButton.shared.start()   // ⏰ over WhatsApp's Send button
 
         let keymapOverlay = KeymapOverlayController(retinaScreenProvider: { AppDelegate.findRetinaScreen() })
         keymapOverlayController = keymapOverlay

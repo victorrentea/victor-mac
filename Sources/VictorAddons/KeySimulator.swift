@@ -93,6 +93,7 @@ enum KeySimulator {
     /// `ClipboardPasteKeystroke` for why a terminal needs a second paste key.
     static func ctrlV() { chord(0x09, modifier: VK_CONTROL, flag: .maskControl) }
     static func cmdC() { chord(0x08, modifier: VK_COMMAND, flag: .maskCommand) }
+    static func cmdA() { chord(0x00, modifier: VK_COMMAND, flag: .maskCommand) }
     static func cmdZ() { chord(0x06, modifier: VK_COMMAND, flag: .maskCommand) }
 
     /// Cmd+= — terminal "Bigger" (increase font size). Key 0x18 = kVK_ANSI_Equal.
