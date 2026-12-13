@@ -107,4 +107,12 @@ enum MailSearch {
         }
         return f.string(from: date)
     }
+
+    /// Older than 12 months: the row is drawn greyed, so recent mail stands out (Victor, 13 Dec 2026).
+    /// An unreadable date is not old.
+    static func isOld(_ text: String, now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let (date, _) = parse(text, calendar: calendar),
+              let limit = calendar.date(byAdding: .month, value: -12, to: now) else { return false }
+        return date < limit
+    }
 }

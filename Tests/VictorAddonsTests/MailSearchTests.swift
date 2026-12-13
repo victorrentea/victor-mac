@@ -164,4 +164,13 @@ final class MailSearchTests: XCTestCase {
         XCTAssertEqual(SearchMode.mail.category?.digit, 1)
         XCTAssertEqual(MailSearch.hitsAsked, 30)
     }
+
+    func testMailOlderThanTwelveMonthsIsOld() {
+        var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+        let now = ISO8601DateFormatter().date(from: "2026-12-13T12:00:00Z")!
+        XCTAssertTrue(MailSearch.isOld("2025-12-12", now: now, calendar: utc))
+        XCTAssertFalse(MailSearch.isOld("2025-12-14", now: now, calendar: utc))
+        XCTAssertFalse(MailSearch.isOld("2026-11-30", now: now, calendar: utc))
+        XCTAssertFalse(MailSearch.isOld("not a date", now: now, calendar: utc))
+    }
 }

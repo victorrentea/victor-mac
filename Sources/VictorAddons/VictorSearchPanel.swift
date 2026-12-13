@@ -267,6 +267,11 @@ final class SearchResultsView: NSView {
         if selection == .mail(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark) }
         else if hovered == .mail(i) { fillPlate(rect, radius: SpotlightLook.selectionRadius, dark: dark, strength: 0.45) }
         let hit = mail[i]
+        // Mail older than 12 months is greyed (half strength); the selected or hovered row is always full.
+        let faded = MailSearch.isOld(hit.date, now: now()) && selection != .mail(i) && hovered != .mail(i)
+        let ctx = NSGraphicsContext.current?.cgContext
+        if faded { ctx?.saveGState(); ctx?.setAlpha(0.5) }
+        defer { if faded { ctx?.restoreGState() } }
         Self.color(hit.tier).setFill()
         NSBezierPath(roundedRect: NSRect(x: rect.minX + 9, y: rect.midY - 14, width: 3, height: 28), xRadius: 1.5, yRadius: 1.5).fill()
         let style = NSMutableParagraphStyle()
