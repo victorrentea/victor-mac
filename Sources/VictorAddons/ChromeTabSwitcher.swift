@@ -117,7 +117,6 @@ final class ChromeTabSwitcher {
         case "close":
             effects = policy.keyDown(ChromeTabSwitcherPolicy.w, held: true, shift: false,
                                      otherModifiers: false, chromeInFront: true, snapshot: snapshot).effects
-        case "warm": bridge?.sendTabCommand("tabs-warm", id: 0)   // experiment: debugger screenshots
         case "release": effects = policy.modifierReleased()
         case "esc": effects = policy.end()
         default: break
