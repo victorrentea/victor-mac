@@ -537,7 +537,7 @@ final class ModeBadge: NSView {
     /// Where the icon came from (the report and the log say which).
     let iconSource: String
 
-    static let size = NSSize(width: 58, height: 24)
+    static let size = NSSize(width: 72, height: 30)
 
     init(category: SearchMode.Category) {
         self.category = category
@@ -597,13 +597,13 @@ final class ModeBadge: NSView {
         let accent = SpotlightLook.badgeFill(accent: .controlAccentColor)
         ctx.setFillColor((lit ? accent : plate.withAlphaComponent(hovering ? 0.12 : 0)).cgColor)
         ctx.fillPath()
-        let side: CGFloat = 16
-        let iconRect = NSRect(x: 8, y: (bounds.height - side) / 2, width: side, height: side)
+        let side: CGFloat = 20
+        let iconRect = NSRect(x: 10, y: (bounds.height - side) / 2, width: side, height: side)
         if let icon {
             var image = icon
             if iconIsSymbol {
                 let tint: NSColor = lit ? .white : category.mode == .mail ? NSColor(srgbRed: 0.92, green: 0.26, blue: 0.21, alpha: 1) : SpotlightLook.secondary(dark)
-                image = icon.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium)
+                image = icon.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
                     .applying(.init(paletteColors: [tint]))) ?? icon
             }
             let scale = min(side / image.size.width, side / image.size.height)
@@ -613,7 +613,7 @@ final class ModeBadge: NSView {
                        hints: [.interpolation: NSImageInterpolation.high])
         }
         let key = NSAttributedString(string: "⌘\(category.digit)", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 15, weight: .medium),
             .foregroundColor: lit ? NSColor.white : SpotlightLook.secondary(dark)])
         key.draw(at: NSPoint(x: iconRect.maxX + 6, y: (bounds.height - key.size().height) / 2))
     }
