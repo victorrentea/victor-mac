@@ -46,6 +46,10 @@ class TabletHttpServer {
 case testTerminalFont
         case testCaret
         case testVSCodeScratch
+        /// 💬→📱 `WhatsAppSender`: the AX tree of WhatsApp's window (read-only test hook)…
+        case testWhatsAppAX
+        /// …and the send itself: `POST /whatsapp/send?phone=<digits>`, body = the text.
+        case whatsAppSend(phone: String)
         /// 🔍 Victor Search (⌘⌃3): toggle / open / close / state. `button`: asked by
         /// the font bar's 🔍 button, whose click has just closed it.
         case victorSearch(SlideSearch.Action, button: Bool, query: String? = nil, mode: SearchMode? = nil)
@@ -672,13 +676,22 @@ case testTerminalFont
             return MirrorProxy.forward(forwarded)
         }
 
+        // 💬→📱 WhatsApp: AX round-trips to another app, up to ~20 s for a send. Never on main.
+        if case .testWhatsAppAX = route {
+            return (200, "text/plain; charset=utf-8", Data(WhatsAppSender.dump().utf8))
+        }
+        if case .whatsAppSend(let phone) = route {
+            let outcome = WhatsAppSender.send(phone: phone, text: requestBody)
+            return (outcome.ok ? 200 : 502, "application/json", Data(outcome.json.utf8))
+        }
+
         var statusCode = 200
         var body = "ok"
         var contentType = "text/plain; charset=utf-8"
 
         DispatchQueue.main.sync {
             switch route {
-            case .proxied, .mirrorProxied:
+            case .proxied, .mirrorProxied, .testWhatsAppAX, .whatsAppSend:
                 break   // handled above, before the main-thread hop
             case .effectsEvent(let type, let params):
                 self.onEffectsEvent?(type, params)
@@ -1286,6 +1299,11 @@ case testTerminalFont
             return .testSlideSearchGoto(path: path, slide: slide)
         case "/test/vscode-scratch":
             return .testVSCodeScratch
+        case "/test/whatsapp/ax":
+            return .testWhatsAppAX
+        case "/whatsapp/send":
+            guard let phone = queryItems.first(where: { $0.name == "phone" })?.value, !phone.isEmpty else { return .unknown }
+            return .whatsAppSend(phone: phone)
         case "/test/state":
             return .testState
         case "/test/audio/playing":
