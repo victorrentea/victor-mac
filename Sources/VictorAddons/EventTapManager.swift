@@ -602,6 +602,11 @@ private let VK_I: CGKeyCode = 0x22
     private let frontmostLock = NSLock()
     private var frontmostBundleId: String?
     private var frontmostPid: pid_t?
+    /// One of this app's own windows has the keyboard (🔍 Victor Search). Its
+    /// panels are non-activating, so the frontmost app stays the one behind them:
+    /// with Terminal there, ⌥⌫ was rewritten for Claude Code's prompt into
+    /// ESC DEL and the ESC closed Victor Search (2026-12-14).
+    private var ownWindowIsKey = false
 
     // MARK: Tap reference (kept alive for re-enable on timeout)
     private var tapPort: CFMachPort?
@@ -685,6 +690,13 @@ private let VK_I: CGKeyCode = 0x22
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 self?.setFrontmost(app)
             }
+            // One of this app's own windows taking the keyboard (🔍 Victor Search is a
+            // non-activating panel) does not change the frontmost app above.
+            for (name, isKey) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    self?.setOwnWindowIsKey(isKey)
+                }
+            }
         }
     }
 
@@ -742,7 +754,7 @@ private let VK_I: CGKeyCode = 0x22
         if type == .keyDown || type == .keyUp, let switcher = chromeTabSwitcher,
            switcher.key(down: type == .keyDown,
                         keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)),
-                        flags: event.flags, frontmostBundleId: currentFrontmost()?.bundleId) {
+                        flags: event.flags, frontmostBundleId: keyboardFrontmost()?.bundleId) {
             if type == .keyDown {
                 // ⌥ is also the emoji cheat-sheet's hold and the picker's double
                 // tap: this hold was neither, say so as any ⌥ shortcut does below.
@@ -1321,7 +1333,7 @@ private let VK_I: CGKeyCode = 0x22
         if let edit = TerminalPromptKeys.rewrite(keyCode: keyCode,
                                                  hasCommand: hasCmd, hasControl: hasCtrl,
                                                  hasOption: hasOpt, hasShift: hasShift,
-                                                 frontmostBundleId: currentFrontmost()?.bundleId) {
+                                                 frontmostBundleId: keyboardFrontmost()?.bundleId) {
             let utf16 = Array(edit.characters.utf16)
             event.setIntegerValueField(.keyboardEventKeycode, value: Int64(edit.keyCode))
             event.flags = flags.subtracting([.maskCommand, .maskControl, .maskAlternate, .maskShift])
@@ -1366,7 +1378,7 @@ private let VK_I: CGKeyCode = 0x22
         // elsewhere (Cut in some apps, VS Code's Extensions pane), so it must
         // fall through everywhere but PowerPoint.
         if keyCode == VK_X && hasCmd && hasShift && !hasCtrl && !hasOpt,
-           currentFrontmost()?.bundleId == "com.microsoft.Powerpoint" {
+           keyboardFrontmost()?.bundleId == "com.microsoft.Powerpoint" {
             DispatchQueue.global().async { [weak self] in self?.onPowerPointStrikethrough?() }
             return nil
         }
@@ -1693,7 +1705,7 @@ private let VK_I: CGKeyCode = 0x22
         // does NOT advance the ⌃V image stack below: ⌘V pressed twice pastes
         // the same picture twice, like every other ⌘V.
         if hasCmd && !hasCtrl && !hasOpt && !hasShift,
-           let front = currentFrontmost(),
+           let front = keyboardFrontmost(),
            ClipboardPasteKeystroke.scopeBundleIds.contains(front.bundleId),
            ClipboardPasteKeystroke.isImageOnly(types: PasteboardGate.sync { $0.types ?? [] }),
            ClipboardPasteKeystroke.choose(isImage: true, frontmostBundleID: front.bundleId,
@@ -1783,6 +1795,20 @@ private let VK_I: CGKeyCode = 0x22
         let window = value as! AXUIElement
         AXUIElementSetMessagingTimeout(window, 0.2)
         return AXWindows.title(of: window)
+    }
+
+    private func setOwnWindowIsKey(_ isKey: Bool) {
+        frontmostLock.lock()
+        ownWindowIsKey = isKey
+        frontmostLock.unlock()
+    }
+
+    /// The app a keystroke goes to, for the rules scoped to one app: nil while
+    /// one of this app's own windows has the keyboard — the key is ours then,
+    /// not the frontmost app's.
+    private func keyboardFrontmost() -> (bundleId: String, pid: pid_t)? {
+        frontmostLock.lock(); let ours = ownWindowIsKey; frontmostLock.unlock()
+        return ours ? nil : currentFrontmost()
     }
 
     private func currentFrontmost() -> (bundleId: String, pid: pid_t)? {
