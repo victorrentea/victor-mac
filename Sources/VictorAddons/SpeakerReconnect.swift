@@ -142,6 +142,12 @@ final class SpeakerReconnect {
             let took = String(format: "%.1f", Date().timeIntervalSince(started))
             if status == kIOReturnSuccess {
                 overlayInfo("🔊 paged '\(label)' (\(why)) — connected in \(took)s")
+                // The room has sound again: the other absent boxes are now
+                // "covered" and wait for the settle, instead of being paged
+                // in this same pass (seen 2026-12-14 22:08: box 2 connected,
+                // then box 1, switched off, was paged for nothing).
+                base.anyConnected = true
+                base.connectedSetChangedAt = Date()
             } else if base.anyConnected {
                 overlayInfo("🔊 paged '\(label)' (\(why)) — no answer (status \(status), \(took)s); next page only when a JBL advert appears")
             }
