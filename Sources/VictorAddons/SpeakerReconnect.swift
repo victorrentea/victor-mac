@@ -31,12 +31,7 @@ final class SpeakerReconnect {
     private var lastSeenConnected: Date?
     private var lastAttempt: [String: Date] = [:]
     private var lastConnected: Set<String>?
-    private var connectedSetChangedAt: Date?
     private var inCall = false
-    /// victor-effects' last word on an Auracast partner, and when it last
-    /// went from linked to not: a link broken by hand is an event to page on.
-    private var lastPartnerLinked = false
-    private var linkBrokeAt: Date?
     /// The last decision logged per box, so a state held for hours logs once.
     private var lastLoggedDecision: [String: String] = [:]
 
@@ -70,7 +65,7 @@ final class SpeakerReconnect {
         t.setEventHandler { [weak self] in self?.bt.async { self?.check() } }
         timer = t
         t.resume()
-        overlayInfo("🔊 Speaker reconnect armed (checked every \(Int(Self.checkEvery))s; while a box plays, an absent one is paged only on an event, never in a call or on the hotspot)")
+        overlayInfo("🔊 Speaker reconnect armed (checked every \(Int(Self.checkEvery))s; never pages while a box is connected, in a call or on the hotspot)")
     }
 
     private func check() {
@@ -96,7 +91,6 @@ final class SpeakerReconnect {
                 if names.isEmpty { lastAttempt = [:] }
             }
             lastConnected = names
-            connectedSetChangedAt = now
         }
 
         let absent = speakers.filter { !$0.isConnected() }
@@ -104,7 +98,6 @@ final class SpeakerReconnect {
         // no box connected there is no partner to speak of.
         if absent.isEmpty || connected.isEmpty {
             presenceLock.lock(); presenceLinked = false; presenceLock.unlock()
-            lastPartnerLinked = false
         }
         guard !absent.isEmpty else { return }
 
@@ -113,31 +106,25 @@ final class SpeakerReconnect {
         base.onPhoneHotspot = onPhoneHotspot()
         base.anyConnected = !connected.isEmpty
         base.lastSeenConnected = lastSeenConnected
-        base.connectedSetChangedAt = connectedSetChangedAt
         if base.anyConnected && !base.inCall && !base.onPhoneHotspot {
-            // Two witnesses: victor-effects (through the connected box's GATT,
-            // which it cannot always reach) and the boxes' own adverts.
+            // For the tablet's chip only (steady grey = Auracast-linked); paging
+            // is off anyway while a box is connected. Two witnesses:
+            // victor-effects (through the connected box's GATT, which it cannot
+            // always reach) and the boxes' own party adverts.
             let byEffects = SpeakerReconnectPolicy.partnerLinked(
                 effectsPing: EffectsProxy.fetch("/ping", timeout: 1), connectedCount: connected.count)
             let byAdvert = connected.count == 1
                 && SpeakerAdvertPolicy.partyNow(lastPartyAt: adverts.lastPartyAt, now: now)
-            base.partnerLinked = byEffects || byAdvert
-            if lastPartnerLinked && !base.partnerLinked { linkBrokeAt = now }
-            lastPartnerLinked = base.partnerLinked
-            presenceLock.lock(); presenceLinked = base.partnerLinked; presenceLock.unlock()
-            // Scanning goes on while linked: the party adverts are what keep
-            // saying so, and what stop saying so when the link breaks.
+            presenceLock.lock(); presenceLinked = byEffects || byAdvert; presenceLock.unlock()
             adverts.scan(seconds: Self.scanSeconds,
                          knownNames: paired.compactMap(\.name).filter { $0.localizedCaseInsensitiveContains("JB") })
         }
-        let eventAt = [adverts.lastAppearanceAt, linkBrokeAt].compactMap { $0 }.max()
 
         for speaker in absent {
             let address = speaker.addressString ?? ""
             let label = speaker.name ?? address
             var s = base
             s.lastAttempt = lastAttempt[address]
-            s.advertAppeared = eventAt.map { at in s.lastAttempt.map { at > $0 } ?? true } ?? false
             let decision = SpeakerReconnectPolicy.decide(s, now: now)
             guard case .page(let why) = decision else {
                 if case .veto(let why) = decision, lastLoggedDecision[address] != why {
@@ -153,14 +140,10 @@ final class SpeakerReconnect {
             let took = String(format: "%.1f", Date().timeIntervalSince(started))
             if status == kIOReturnSuccess {
                 overlayInfo("🔊 paged '\(label)' (\(why)) — connected in \(took)s")
-                // The room has sound again: the other absent boxes are now
-                // "covered" and wait for the settle, instead of being paged
+                // The room has sound again: the other absent boxes are vetoed
                 // in this same pass (seen 2026-12-14 22:08: box 2 connected,
                 // then box 1, switched off, was paged for nothing).
                 base.anyConnected = true
-                base.connectedSetChangedAt = Date()
-            } else if base.anyConnected {
-                overlayInfo("🔊 paged '\(label)' (\(why)) — no answer (status \(status), \(took)s); next page only when a JBL advert appears")
             }
             // A failed page while searching after a loss stays quiet: at 30 s
             // that would be a line per box per half-minute.

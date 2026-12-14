@@ -18,9 +18,13 @@ import Foundation
 /// both playing — box 2's battery read *through* box 1 by victor-effects. A
 /// linked box takes no Classic connection, so every page to it ended in an HCI
 /// page timeout, and each one held the Mac's 2.4 GHz radio for 15–25 s. Paged
-/// every 3 min all day, that is what broke his 100-person Teams call. So the
-/// 3-min timer is gone; while another box is connected, an absent box is paged
-/// only on an event (`decide`).
+/// every 3 min all day, that is what broke his 100-person Teams call.
+///
+/// **No spare any more** (Victor, same evening: *„scena cu backup nu-mi trebuie
+/// … zero căutări cât o boxă e conectată"*): he never runs one box playing and
+/// one in reserve, so while any box is connected nothing is paged at all — no
+/// timer, no event, no exception. A box switched on standalone later is
+/// connected by hand. Only the search right after the last box was lost stays.
 enum SpeakerReconnectPolicy {
     /// How long after the last box went away the Mac keeps looking for one.
     /// Not forever: at home, with both boxes in a drawer, paging two absent
@@ -29,12 +33,6 @@ enum SpeakerReconnectPolicy {
     /// Paging cadence per absent box while none is connected: the room just
     /// went silent, look hard (unchanged since 2026-10-01).
     static let whileUncovered: TimeInterval = 30
-    /// After the set of connected boxes changes, how long before an absent box
-    /// may be paged: victor-effects reads the connected box every 2 min, and
-    /// this gives it one visit to see an Auracast partner (`partnerLinked`).
-    static let settleAfterChange: TimeInterval = 150
-    /// Two pages of one box never come closer than this, whatever triggered them.
-    static let minGapCovered: TimeInterval = 120
 
     /// A JBL **loudspeaker**, by its Bluetooth class of device: major Audio
     /// (0x04), minor Loudspeaker (0x05). The class is what keeps the
@@ -55,16 +53,8 @@ enum SpeakerReconnectPolicy {
         var anyConnected = false
         /// The last time any box was, nil if never since launch.
         var lastSeenConnected: Date?
-        /// When the set of connected boxes last changed (nil: not since launch).
-        var connectedSetChangedAt: Date?
-        /// This box is the Auracast partner of the connected one (`partnerLinked`).
-        var partnerLinked = false
         /// The last page of this box, nil if never.
         var lastAttempt: Date?
-        /// Since `lastAttempt` (or at all, when never paged) a JBL advert
-        /// appeared (`SpeakerAdverts`: a box switched on near the Mac) or the
-        /// connected box stopped reporting an Auracast partner (link broken).
-        var advertAppeared = false
     }
 
     enum Decision: Equatable {
@@ -76,39 +66,24 @@ enum SpeakerReconnectPolicy {
     /// Page this absent box now? In order:
     ///
     /// 1. **Never in a call or on the phone's hotspot**, whatever else holds.
-    /// 2. **No box connected** (the room just went silent): every 30 s for
+    /// 2. **Never while any box is connected**: the room has sound, and box 2 is
+    ///    either Auracast-linked to it (no Classic connection to take) or off.
+    /// 3. **No box connected** (the room just went silent): every 30 s for
     ///    15 min after the last one was lost, never if none was connected
     ///    since launch — as before 2026-12-14.
-    /// 3. **Another box connected** (the room has sound):
-    ///    - never while this box is that box's **Auracast partner** — its
-    ///      battery already comes through the link, and a page would time out;
-    ///    - not in the first `settleAfterChange` after the connected set changed;
-    ///    - then **once per change** of the connected set (box 2 standalone and
-    ///      on when box 1 connects: connect it, read its battery);
-    ///    - after that only on an **event** — a JBL advert appears (a box
-    ///      switched on later) or the Auracast link is broken — at most every
-    ///      `minGapCovered`. Never on a timer.
     static func decide(_ s: Situation, now: Date) -> Decision {
         if s.inCall { return .veto("in a call") }
         if s.onPhoneHotspot { return .veto("on the phone's hotspot") }
-        guard s.anyConnected else {
-            guard let seen = s.lastSeenConnected, now.timeIntervalSince(seen) <= graceAfterLoss else {
-                return .veto("no box connected in the last \(Int(graceAfterLoss / 60)) min")
-            }
-            guard let last = s.lastAttempt else { return .page("the last box was lost") }
-            return now.timeIntervalSince(last) >= whileUncovered ? .page("the last box was lost") : .wait
+        if s.anyConnected { return .veto("a box is connected") }
+        guard let seen = s.lastSeenConnected, now.timeIntervalSince(seen) <= graceAfterLoss else {
+            return .veto("no box connected in the last \(Int(graceAfterLoss / 60)) min")
         }
-        if s.partnerLinked { return .veto("Auracast-linked to the connected box") }
-        if let changed = s.connectedSetChangedAt, now.timeIntervalSince(changed) < settleAfterChange { return .wait }
-        let pagedSinceChange = s.lastAttempt.map { last in s.connectedSetChangedAt.map { last >= $0 } ?? true } ?? false
-        if !pagedSinceChange { return .page("once after the connected boxes changed") }
-        if s.advertAppeared, let last = s.lastAttempt, now.timeIntervalSince(last) >= minGapCovered {
-            return .page("a JBL box appeared or its Auracast link broke")
-        }
-        return .wait
+        guard let last = s.lastAttempt else { return .page("the last box was lost") }
+        return now.timeIntervalSince(last) >= whileUncovered ? .page("the last box was lost") : .wait
     }
 
-    /// Is the absent box the Auracast partner of the one connected box?
+    /// Is the absent box the Auracast partner of the one connected box? Only for
+    /// the tablet's chip (steady grey = linked), never for paging.
     /// victor-effects' half of `/ping` says so (`speaker2Linked`: box 1's
     /// JBL token 0x4F, measured 01 linked / 00 not on 2026-12-14), or a
     /// `speaker2ChargePct` level while only one box is connected — a second

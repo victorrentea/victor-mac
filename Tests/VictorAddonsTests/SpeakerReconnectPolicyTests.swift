@@ -5,22 +5,19 @@ import XCTest
 /// paired devices: both JBL boxes are major 4 / minor 5, the JBL TUNE500BT
 /// headphones and the Bose are major 4 / minor 1.
 ///
-/// The paging matrix (2026-12-14): box 1 on the Mac, box 2 either linked to it
-/// by Auracast (Victor's everyday setup), standalone, or off.
+/// The paging rules (2026-12-14): never while a box is connected (box 2 is
+/// Auracast-linked to it or off; Victor never runs a spare), never in a call
+/// or on the phone hotspot; only the 15-min search after the last box is lost.
 final class SpeakerReconnectPolicyTests: XCTestCase {
     typealias P = SpeakerReconnectPolicy
 
     private let t0 = Date(timeIntervalSince1970: 1_000_000)
 
-    private func covered(changedAgo: TimeInterval = 600, lastAttemptAgo: TimeInterval? = nil,
-                         linked: Bool = false, event: Bool = false) -> P.Situation {
+    private func covered(lastAttemptAgo: TimeInterval? = nil) -> P.Situation {
         var s = P.Situation()
         s.anyConnected = true
         s.lastSeenConnected = t0
-        s.connectedSetChangedAt = t0 - changedAgo
         s.lastAttempt = lastAttemptAgo.map { t0 - $0 }
-        s.partnerLinked = linked
-        s.advertAppeared = event
         return s
     }
 
@@ -39,38 +36,14 @@ final class SpeakerReconnectPolicyTests: XCTestCase {
         XCTAssertFalse(P.isSpeaker(name: "Sony SRS", major: 4, minor: 5))
     }
 
-    // MARK: 1. Box 2 linked by Auracast — never paged, its battery comes through box 1
+    // MARK: 1./2. A box connected — nothing is ever paged (Victor never runs a spare)
 
-    func testAnAuracastPartnerIsNeverPaged() {
-        XCTAssertEqual(P.decide(covered(linked: true), now: t0), .veto("Auracast-linked to the connected box"))
-        XCTAssertEqual(P.decide(covered(linked: true, event: true), now: t0), .veto("Auracast-linked to the connected box"))
-    }
-
-    /// Today's bug: a page every 3 min to a box that times out. No timer any more.
-    func testNoPageOnATimerWhileAnotherBoxPlays() {
-        for ago: TimeInterval in [180, 600, 3600, 6 * 3600] {
-            XCTAssertEqual(P.decide(covered(changedAgo: 8 * 3600, lastAttemptAgo: ago), now: t0), .wait, "\(ago) s after the last page")
+    /// Today's bug was a page every 3 min to a box Auracast-linked to the
+    /// connected one. Now nothing at all while a box is connected, at any age.
+    func testNeverPagesWhileABoxIsConnected() {
+        for ago: TimeInterval? in [nil, 30, 180, 600, 3600, 6 * 3600] {
+            XCTAssertEqual(P.decide(covered(lastAttemptAgo: ago), now: t0), .veto("a box is connected"), "\(String(describing: ago))")
         }
-    }
-
-    // MARK: 2. Box 2 standalone while box 1 plays — connected, so its battery is read
-
-    func testOnePageOnceTheConnectedBoxesChanged() {
-        XCTAssertTrue(isPage(P.decide(covered(), now: t0)))
-        XCTAssertTrue(isPage(P.decide(covered(changedAgo: 600, lastAttemptAgo: 900), now: t0)))
-    }
-
-    func testWaitsForVictorEffectsToSeeALinkFirst() {
-        XCTAssertEqual(P.decide(covered(changedAgo: 60), now: t0), .wait)
-        XCTAssertTrue(isPage(P.decide(covered(changedAgo: P.settleAfterChange), now: t0)))
-    }
-
-    func testABoxSwitchedOnLaterIsPagedOnItsAdvert() {
-        XCTAssertTrue(isPage(P.decide(covered(lastAttemptAgo: 300, event: true), now: t0)))
-    }
-
-    func testEventsAreRateLimited() {
-        XCTAssertEqual(P.decide(covered(lastAttemptAgo: 60, event: true), now: t0), .wait)
     }
 
     // MARK: Vetoes above everything
@@ -83,7 +56,7 @@ final class SpeakerReconnectPolicyTests: XCTestCase {
     }
 
     func testNeverOnThePhoneHotspot() {
-        var s = covered(event: true); s.onPhoneHotspot = true
+        var s = covered(); s.onPhoneHotspot = true
         XCTAssertEqual(P.decide(s, now: t0), .veto("on the phone's hotspot"))
     }
 
