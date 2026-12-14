@@ -44,6 +44,7 @@ final class SpeakerReconnect {
     /// nil until the first one ran. Written on `bt`, read by `/ping` on main.
     private let presenceLock = NSLock()
     private var presence: (missing: [SpeakerPresence.Box], markedMac: String)?
+    private var presenceLinked = false
 
     private static let effectsConfig = URL(fileURLWithPath: NSHomeDirectory())
         .appendingPathComponent(".victor-effects/config.json")
@@ -54,7 +55,7 @@ final class SpeakerReconnect {
     var missingPingField: String {
         presenceLock.lock(); defer { presenceLock.unlock() }
         guard let p = presence else { return "" }
-        return SpeakerPresence.pingField(missing: p.missing, markedMac: p.markedMac)
+        return SpeakerPresence.pingField(missing: p.missing, markedMac: p.markedMac, partnerLinked: presenceLinked)
     }
 
     /// `MeetingDetector`'s edge: no page at all while a call holds the mic.
@@ -99,6 +100,12 @@ final class SpeakerReconnect {
         }
 
         let absent = speakers.filter { !$0.isConnected() }
+        // In a call or on the hotspot the last word on the link stands; with
+        // no box connected there is no partner to speak of.
+        if absent.isEmpty || connected.isEmpty {
+            presenceLock.lock(); presenceLinked = false; presenceLock.unlock()
+            lastPartnerLinked = false
+        }
         guard !absent.isEmpty else { return }
 
         var base = SpeakerReconnectPolicy.Situation()
@@ -117,6 +124,7 @@ final class SpeakerReconnect {
             base.partnerLinked = byEffects || byAdvert
             if lastPartnerLinked && !base.partnerLinked { linkBrokeAt = now }
             lastPartnerLinked = base.partnerLinked
+            presenceLock.lock(); presenceLinked = base.partnerLinked; presenceLock.unlock()
             // Scanning goes on while linked: the party adverts are what keep
             // saying so, and what stop saying so when the link breaks.
             adverts.scan(seconds: Self.scanSeconds,

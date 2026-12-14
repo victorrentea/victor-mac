@@ -86,15 +86,20 @@ enum SpeakerPresence {
         return normalized(s)
     }
 
-    /// The `/ping` fragment: `,"speakersMissing":[{"name":…,"mac":…,"marked":…}]`,
+    /// The `/ping` fragment: `,"speakersMissing":[{"name":…,"mac":…,"marked":…,"linked":…}]`,
     /// always present once the first check ran (an empty array = every known
     /// box is connected). An older Mac sends no key at all, and the tablet
     /// reads that as "nothing missing" — never as a ghost chip. An older
     /// tablet ignores the key.
-    static func pingField(missing: [Box], markedMac: String) -> String {
+    /// `linked`: the box is the Auracast partner of the one connected box
+    /// (`partnerLinked`, from victor-effects or the boxes' own party adverts) —
+    /// on and playing, its level just not read: the tablet draws it steady.
+    /// Only ever said of a single missing box: the partner of one box is one box.
+    static func pingField(missing: [Box], markedMac: String, partnerLinked: Bool = false) -> String {
         let items = missing.map { box -> [String: Any] in
             ["name": box.name, "mac": box.address,
-             "marked": !markedMac.isEmpty && box.address == markedMac]
+             "marked": !markedMac.isEmpty && box.address == markedMac,
+             "linked": partnerLinked && missing.count == 1]
         }
         guard let data = try? JSONSerialization.data(withJSONObject: items, options: [.sortedKeys]),
               let json = String(data: data, encoding: .utf8) else { return "" }

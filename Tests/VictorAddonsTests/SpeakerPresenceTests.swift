@@ -78,6 +78,15 @@ final class SpeakerPresenceTests: XCTestCase {
         XCTAssertEqual(SpeakerPresence.pingField(missing: [], markedMac: ""), ",\"speakersMissing\":[]")
     }
 
+    /// Box 2 linked to box 1 by Auracast, its level not read: steady on the tablet.
+    func testTheOneMissingAuracastPartnerIsSaidLinked() {
+        let one = [SpeakerPresence.Box(name: "JBL#2", address: "E8-26-CF-C6-97-0B", connected: false)]
+        XCTAssertTrue(SpeakerPresence.pingField(missing: one, markedMac: "", partnerLinked: true).contains("\"linked\":true"))
+        XCTAssertTrue(SpeakerPresence.pingField(missing: one, markedMac: "").contains("\"linked\":false"))
+        let two = one + [SpeakerPresence.Box(name: "JBL#1", address: "E8-26-CF-C6-F3-69", connected: false)]
+        XCTAssertFalse(SpeakerPresence.pingField(missing: two, markedMac: "", partnerLinked: true).contains("\"linked\":true"))
+    }
+
     func testNoMarkConfiguredMarksNobody() {
         let missing = [SpeakerPresence.Box(name: "JBL", address: "E8-26-CF-C6-97-0B", connected: false)]
         XCTAssertTrue(SpeakerPresence.pingField(missing: missing, markedMac: "").contains("\"marked\":false"))
