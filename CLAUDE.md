@@ -117,7 +117,7 @@ load-bearing, not commentary.
 
 ## Rules that apply everywhere
 
-- After any code change in this project, always: push to master (`git push`), run `./build-app.sh`, then restart the app (`pkill -f "Victor Mac"; open "/Applications/Victor Mac.app"`).
+- After any code change in this project, always: push to main (`git push`), run `./build-app.sh`, then restart the app (`pkill -f "Victor Mac"; open "/Applications/Victor Mac.app"`).
 - **A change to an effect, a sound or the whip belongs in `victor-effects`**, and its deploy line is the other app's: `pkill -f "Victor Effects"; open "/Applications/Victor Effects.app"`. `pkill -f "Victor Mac"` no longer touches the effects — which is the point of the split, and also the first thing to check when a restart "fixed nothing".
 - After any significant design, architecture, or deployment change, proactively offer to save the decision to memory for future conversations.
 - **Testing during a live workshop is fine — don't hold back.** Victor doesn't mind app restarts or transcription gaps mid-session. The only constraint: the **built-in retina display is what's projected to the room**, so do any *visual* testing (overlays, screenshots) on the **right-hand external screen** instead — never put test UI on the projected retina display. (Note: the ☕️ Break overlay's `defaultFrame()` always opens on the retina by design; drag it to the right monitor, or screenshot the right screen, when verifying during a session.)
