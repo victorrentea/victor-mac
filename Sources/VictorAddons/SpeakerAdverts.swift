@@ -27,6 +27,7 @@ final class SpeakerAdverts: NSObject, CBCentralManagerDelegate {
     // Touched only on `queue`.
     private var lastHeard: [UUID: Date] = [:]
     private var lastAppearance: Date?
+    private var lastParty: Date?
     private var lastWindowEnd: Date?
     /// The current window only records who is there: the first one, and any
     /// after a pause in scanning (a call, no box missing) long enough for
@@ -52,6 +53,13 @@ final class SpeakerAdverts: NSObject, CBCentralManagerDelegate {
     /// after `SpeakerAdvertPolicy.silenceForNew` of silence); nil if never.
     var lastAppearanceAt: Date? { queue.sync { lastAppearance } }
 
+    /// When one of Victor's boxes was last heard advertising as an **Auracast
+    /// party member** (a non-connectable advert; a standalone box's is
+    /// connectable — measured 2026-12-14). Independent of victor-effects,
+    /// which cannot always read the connected box (its GATT goes missing over
+    /// the Classic link until a re-link).
+    var lastPartyAt: Date? { queue.sync { lastParty } }
+
     private func startWindow(_ c: CBCentralManager, _ seconds: TimeInterval) {
         guard c.state == .poweredOn, !c.isScanning else { return }
         baseline = SpeakerAdvertPolicy.isBaseline(lastWindowEnd: lastWindowEnd, now: Date())
@@ -75,6 +83,7 @@ final class SpeakerAdverts: NSObject, CBCentralManagerDelegate {
         guard SpeakerAdvertPolicy.isOurs(manufacturer: ad[CBAdvertisementDataManufacturerDataKey] as? Data,
                                          name: name, knownNames: names) else { return }
         let now = Date()
+        if (ad[CBAdvertisementDataIsConnectable] as? Bool) == false { lastParty = now }
         if !baseline, SpeakerAdvertPolicy.isAppearance(lastHeard: lastHeard[p.identifier], now: now) {
             lastAppearance = now
             overlayInfo("🔊📡 JBL advert appeared: '\(name)' \(p.identifier.uuidString.prefix(8))"
@@ -99,6 +108,15 @@ enum SpeakerAdvertPolicy {
               UInt16(m[m.startIndex]) | UInt16(m[m.startIndex + 1]) << 8 == harmanCompanyId,
               name.count >= 3 else { return false }
         return knownNames.contains { $0 == name || ($0.hasPrefix(name) && name.count >= 6) }
+    }
+
+    /// A party advert this recent means the boxes are linked right now: longer
+    /// than two scan cadences, shorter than a box being switched off and on.
+    static let partyFresh: TimeInterval = 100
+
+    static func partyNow(lastPartyAt: Date?, now: Date) -> Bool {
+        guard let at = lastPartyAt else { return false }
+        return now.timeIntervalSince(at) < partyFresh
     }
 
     static func isBaseline(lastWindowEnd: Date?, now: Date) -> Bool {

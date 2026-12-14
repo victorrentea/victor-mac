@@ -34,4 +34,11 @@ final class SpeakerAdvertsTests: XCTestCase {
         XCTAssertFalse(P.isBaseline(lastWindowEnd: t0 - 22, now: t0))
         XCTAssertTrue(P.isBaseline(lastWindowEnd: t0 - 600, now: t0))
     }
+
+    /// A non-connectable advert = an Auracast party member, linked right now.
+    func testAPartyAdvertSaysLinkedForAMinuteAndAHalf() {
+        XCTAssertFalse(P.partyNow(lastPartyAt: nil, now: t0))
+        XCTAssertTrue(P.partyNow(lastPartyAt: t0 - 40, now: t0))
+        XCTAssertFalse(P.partyNow(lastPartyAt: t0 - P.partyFresh, now: t0))
+    }
 }

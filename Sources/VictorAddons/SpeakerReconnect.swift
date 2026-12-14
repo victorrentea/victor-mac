@@ -108,16 +108,19 @@ final class SpeakerReconnect {
         base.lastSeenConnected = lastSeenConnected
         base.connectedSetChangedAt = connectedSetChangedAt
         if base.anyConnected && !base.inCall && !base.onPhoneHotspot {
-            base.partnerLinked = SpeakerReconnectPolicy.partnerLinked(
+            // Two witnesses: victor-effects (through the connected box's GATT,
+            // which it cannot always reach) and the boxes' own adverts.
+            let byEffects = SpeakerReconnectPolicy.partnerLinked(
                 effectsPing: EffectsProxy.fetch("/ping", timeout: 1), connectedCount: connected.count)
+            let byAdvert = connected.count == 1
+                && SpeakerAdvertPolicy.partyNow(lastPartyAt: adverts.lastPartyAt, now: now)
+            base.partnerLinked = byEffects || byAdvert
             if lastPartnerLinked && !base.partnerLinked { linkBrokeAt = now }
             lastPartnerLinked = base.partnerLinked
-            // No scan while the absent box is the linked partner: nothing to
-            // page on then. The next check sees what this window heard.
-            if !base.partnerLinked {
-                adverts.scan(seconds: Self.scanSeconds,
-                             knownNames: paired.compactMap(\.name).filter { $0.localizedCaseInsensitiveContains("JB") })
-            }
+            // Scanning goes on while linked: the party adverts are what keep
+            // saying so, and what stop saying so when the link breaks.
+            adverts.scan(seconds: Self.scanSeconds,
+                         knownNames: paired.compactMap(\.name).filter { $0.localizedCaseInsensitiveContains("JB") })
         }
         let eventAt = [adverts.lastAppearanceAt, linkBrokeAt].compactMap { $0 }.max()
 
