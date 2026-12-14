@@ -56,6 +56,30 @@ tell application "Microsoft PowerPoint"
 end tell
 """
 
+/// When the 2 s tick may spawn `osascript`. Every spawn is a whole process: exec, a LaunchServices
+/// check-in and a fresh WindowServer connection — ~43 000 a day at a flat 2 s. On 14 Dec 2026
+/// WindowServer was killed for exceeding its memory limit (Victor logged out); the poll was not
+/// proven guilty, but it was by far the busiest client churning connections, so it now spawns
+/// only when the answer can matter:
+/// - PowerPoint not running ⇒ no spawn at all: the app list in-process answers what the script's
+///   first line used to.
+/// - PowerPoint frontmost, or frontmost at the last probe (to close that slide's timing), or a
+///   slide show running ⇒ every tick, as before: slide timing and 📑 slides-seen count only these.
+/// - Otherwise (open in the background) ⇒ every `backgroundEvery`: auto-save waits minutes anyway,
+///   and coming back to the front is caught by the very next 2 s tick.
+struct PowerPointProbePolicy {
+    enum Decision: Equatable { case gone, probe, skip }
+    var backgroundEvery: TimeInterval = 10
+
+    func decide(running: Bool, frontmost: Bool, wasFrontmost: Bool, presenting: Bool,
+                sinceLastProbe: TimeInterval?) -> Decision {
+        guard running else { return .gone }
+        if frontmost || wasFrontmost || presenting { return .probe }
+        guard let since = sinceLastProbe else { return .probe }
+        return since >= backgroundEvery - 0.5 ? .probe : .skip
+    }
+}
+
 class PowerPointMonitor {
     var onSlideChange: (([String: Any]) -> Void)?
     var onSlidesViewed: (([[String: Any]]) -> Void)?
@@ -70,6 +94,8 @@ class PowerPointMonitor {
     private var currentSlide: Int = 1
     private var currentPresenting: Bool = false
     private var lastProbeTime: Date?
+    private var lastSpawnTime: Date?
+    private let probePolicy = PowerPointProbePolicy()
 
     private var allDurations: [String: [Int: TimeInterval]] = [:]  // deck → slide → cumulative secs
     private var lastSentDurations: [String: [Int: TimeInterval]] = [:]  // deck → slide → secs already sent
@@ -107,7 +133,28 @@ class PowerPointMonitor {
         sendTimer = nil
     }
 
+    private static func isPowerPoint(_ app: NSRunningApplication?) -> Bool {
+        app?.bundleIdentifier?.lowercased().contains("powerpoint") == true
+    }
+
     private func tick() {
+        let before = Date()
+        let decision = probePolicy.decide(
+            running: NSWorkspace.shared.runningApplications.contains { Self.isPowerPoint($0) },
+            frontmost: Self.isPowerPoint(NSWorkspace.shared.frontmostApplication),
+            wasFrontmost: lastWasFrontmost, presenting: currentPresenting,
+            sinceLastProbe: lastSpawnTime.map { before.timeIntervalSince($0) })
+        switch decision {
+        case .skip: return
+        case .gone:
+            // What the script answered with "__NO_PPT__", without spawning it.
+            onSample?(.gone(at: before))
+            lastProbeTime = nil
+            lastSpawnTime = nil
+            return
+        case .probe: break
+        }
+        lastSpawnTime = before
         guard let raw = AppleScriptRunner.run(pptScript, timeout: 5.0) else { return }
 
         let now = Date()
@@ -139,7 +186,7 @@ class PowerPointMonitor {
         }()
 
         // Only count time when PowerPoint was frontmost at the previous probe
-        let isFrontmostNow = NSWorkspace.shared.frontmostApplication?.bundleIdentifier?.lowercased().contains("powerpoint") == true
+        let isFrontmostNow = Self.isPowerPoint(NSWorkspace.shared.frontmostApplication)
 
         let field = { (i: Int) -> String in parts.count > i ? parts[i].trimmingCharacters(in: .whitespaces) : "" }
         onSample?(PowerPointSample(at: now, deck: deck, path: deckPath, slide: slide,

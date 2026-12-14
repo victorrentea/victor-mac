@@ -66,6 +66,13 @@ as PDF pages **exported by PowerPoint itself, links clickable** (`slides_seen.py
   slide ID + frontmost, uninterrupted; the span closes when the slide changes,
   PowerPoint leaves the front, or quits. Always on — no share detection: the summary's
   time window is the filter (Victor, 2026-10-29: „mereu").
+- **The probe spawns `osascript` only when it can matter** (`PowerPointProbePolicy`, since
+  2026-12-14): PowerPoint closed ⇒ never (the in-process app list answers `__NO_PPT__`);
+  frontmost, just left the front, or a slide show running ⇒ every 2 s tick; open in the
+  background ⇒ every 10 s. It used to spawn every 2 s regardless — ~43 000 processes a day,
+  each with its own WindowServer connection — and that day WindowServer was killed for its
+  memory limit and logged Victor out. Not proven the cause, but the cheapest churn to cut.
+  Measured after deploy, PowerPoint open in the background: 3 spawns in ~40 s instead of ~20.
 - **Why slide ID, not position:** Victor inserts slides mid-course; positions shift and a
   summary once embedded the wrong slide. The `<p:sldId id>` survives insert/reorder.
 - **At 7 s:** if the presentation has unsaved edits **and his hands have paused** (the rule of
