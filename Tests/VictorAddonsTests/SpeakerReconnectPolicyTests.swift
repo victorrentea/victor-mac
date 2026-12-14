@@ -87,6 +87,16 @@ final class SpeakerReconnectPolicyTests: XCTestCase {
         XCTAssertEqual(P.decide(s, now: t0), .veto("on the phone's hotspot"))
     }
 
+    /// State 5: the boxes just switched off, a coaching call on the phone
+    /// hotspot — the 15-min search after a loss pages nothing either.
+    func testTheSearchAfterALossStopsForACallOrTheHotspot() {
+        var s = P.Situation(); s.lastSeenConnected = t0
+        s.onPhoneHotspot = true
+        XCTAssertEqual(P.decide(s, now: t0 + 30), .veto("on the phone's hotspot"))
+        s.onPhoneHotspot = false; s.inCall = true
+        XCTAssertEqual(P.decide(s, now: t0 + 30), .veto("in a call"))
+    }
+
     // MARK: 3./4. No box connected — the search after a loss, as before
 
     func testNeverHuntsForSpeakersNotUsedSinceLaunch() {
