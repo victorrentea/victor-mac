@@ -32,6 +32,8 @@ final class PowerPointProbePolicyTests: XCTestCase {
         XCTAssertEqual(decide(since: 8), .skip)
         // The 2 s timer drifts a little; the 5th tick must not slip to the 6th.
         XCTAssertEqual(decide(since: 9.96), .probe)
+        XCTAssertEqual(decide(since: 9.5), .probe)
+        XCTAssertEqual(decide(since: 9.49), .skip)
         XCTAssertEqual(decide(since: 12), .probe)
     }
 

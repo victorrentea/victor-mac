@@ -95,6 +95,12 @@ class PowerPointMonitor {
     private var currentPresenting: Bool = false
     private var lastProbeTime: Date?
     private var lastSpawnTime: Date?
+    // The policy's own memory of the last probe, kept apart from lastWasFrontmost /
+    // currentPresenting: those are updated only when a deck was read, so with no deck
+    // open (⌘W the last one, the template gallery after a relaunch) they stayed stale
+    // and kept the poll at 2 s. These are set by every probe, whatever it answered.
+    private var probeWasFrontmost = false
+    private var probePresenting = false
     private let probePolicy = PowerPointProbePolicy()
 
     private var allDurations: [String: [Int: TimeInterval]] = [:]  // deck → slide → cumulative secs
@@ -139,10 +145,11 @@ class PowerPointMonitor {
 
     private func tick() {
         let before = Date()
+        let frontNow = Self.isPowerPoint(NSWorkspace.shared.frontmostApplication)
         let decision = probePolicy.decide(
             running: NSWorkspace.shared.runningApplications.contains { Self.isPowerPoint($0) },
-            frontmost: Self.isPowerPoint(NSWorkspace.shared.frontmostApplication),
-            wasFrontmost: lastWasFrontmost, presenting: currentPresenting,
+            frontmost: frontNow,
+            wasFrontmost: probeWasFrontmost, presenting: probePresenting,
             sinceLastProbe: lastSpawnTime.map { before.timeIntervalSince($0) })
         switch decision {
         case .skip: return
@@ -151,10 +158,16 @@ class PowerPointMonitor {
             onSample?(.gone(at: before))
             lastProbeTime = nil
             lastSpawnTime = nil
+            probeWasFrontmost = false
+            probePresenting = false
             return
         case .probe: break
         }
         lastSpawnTime = before
+        // Until a deck is read below: no deck, a failed script or an odd answer all
+        // mean "no slide show", so the background cadence applies.
+        probeWasFrontmost = frontNow
+        probePresenting = false
         guard let raw = AppleScriptRunner.run(pptScript, timeout: 5.0) else { return }
 
         let now = Date()
@@ -204,6 +217,8 @@ class PowerPointMonitor {
             }
         }
         lastWasFrontmost = isFrontmostNow
+        probeWasFrontmost = isFrontmostNow
+        probePresenting = isPresenting
         let cameToFront = isFrontmostNow && !announcedFrontmost
         announcedFrontmost = isFrontmostNow
 
