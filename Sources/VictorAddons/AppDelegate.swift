@@ -750,7 +750,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 + BreakTimerModel.tabletPausedField(secondsLeft: self?.breakTimer.tabletPausedSecondsLeft)
             // 🧠 The room's battery, for the tablet's chip: ⚠️ in the last 10 min, ☠️ once dead.
             let brain = self?.brainBattery?.pingField ?? ""
-            return ",\"macTimeMs\":\(macMs),\"macTz\":\"\(macTz)\",\"macLanIps\":[\(macLanIps)]\(phone)\(locked)\(ending)\(power)\(voice)\(bell)\(brain)"
+            // 🔊 The JBL boxes paired here but not connected: grey, blinking chips
+            // on the tablet (`SpeakerPresence`). Absent until the first 30 s check.
+            let missingSpeakers = self?.speakerReconnect?.missingPingField ?? ""
+            return ",\"macTimeMs\":\(macMs),\"macTz\":\"\(macTz)\",\"macLanIps\":[\(macLanIps)]\(phone)\(locked)\(ending)\(power)\(voice)\(bell)\(brain)\(missingSpeakers)"
         }
         tabletServer?.onVoiceRoute = { VoiceRoutes.handle($0) }
         tabletServer?.onPromptCapture = { [weak self] rawPrompt, source, cwd in
@@ -2175,6 +2178,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self?.presentationDetector?.setMeetingActive(active)
             // 📞 A Zoom/Teams call just ended → offer the /call-summary recap.
             self?.callEndOffer.meetingChanged(active: active, app: app)
+            // 🔊 A page holds the 2.4 GHz radio 15–25 s: none during a call.
+            self?.speakerReconnect?.setInCall(active)
         }
         meetingDetector = detector
         detector.checkInitialState()
