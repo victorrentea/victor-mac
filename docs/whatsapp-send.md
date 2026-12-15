@@ -36,13 +36,14 @@ The rate limit (90 s apart, 6 an hour) and the queue live in the caller, `bin/wa
 
 ## ⏰ "Send later" button over WhatsApp (`WhatsAppLaterButton`)
 
-A 34 pt disc with ⏰, drawn by this app **above WhatsApp's Send button**, only while WhatsApp
-is frontmost and its message box holds a draft. WhatsApp is native: nothing can be added
-inside its window, so this is a non-activating `.floating` panel that follows the box through
-AX (one full look every 2 s, the box's value and frame every 0.4 s in between; the timer
-runs only while WhatsApp is in front). It covers the time and ticks of the newest bubble:
-the one free spot in that corner. WhatsApp's own "Go to most recent message" floats there
-while scrolled up; then the ⏰ moves one slot to its left.
+A 22 pt disc with ⏰, drawn by this app **inside the message box, just left of WhatsApp's 😊**
+(`ChatBar_EmojiButton`, which starts where `ChatBar_ComposerTextView` ends; the disc is centred
+on the text's bottom line), only while WhatsApp is frontmost and its message box holds a draft.
+WhatsApp is native: nothing can be added inside its window, so this is a non-activating
+`.floating` panel that follows the box through AX (one full look every 2 s, the box's value and
+frame every 0.4 s in between; the timer runs only while WhatsApp is in front). Until
+15 Dec 2026 it was a 34 pt disc above the Send button, where it hid the newest bubble's
+time and ✓✓ "seen" ticks; inside the box it covers at most the last letters of a long line.
 
 Click → a menu: in 15 minutes, in 1 hour, today at 8:00 / 12:00 / 18:30 / 21:00 (those still
 ahead), tomorrow at 8:00 / 9:00, Other time… (a field taking `wa-later --at` syntax). Then:

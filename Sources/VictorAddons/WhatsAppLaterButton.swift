@@ -24,7 +24,7 @@ final class WhatsAppLaterButton: NSObject {
     private var menuOpen = false
     private var confirmationUntil = Date.distantPast
 
-    private static let size: CGFloat = 34
+    private static let size: CGFloat = 22
 
     func start() {
         let centre = NSWorkspace.shared.notificationCenter
@@ -73,15 +73,12 @@ final class WhatsAppLaterButton: NSObject {
         return Self.slot(for: chat)
     }
 
-    /// Above WhatsApp's Send button (the round one at the right end of the message bar),
-    /// clear of the box however many lines it has grown to. WhatsApp's own "Go to most
-    /// recent message" floats in the same corner while scrolled up; then one slot to its left.
+    /// Inside the message box, just left of WhatsApp's 😊 (`ChatBar_EmojiButton`, 24×24,
+    /// starting right where the text area ends, its bottom on the text's bottom line).
+    /// Above Send it covered the last message's ✓✓ "seen" ticks (15 Dec 2026).
     static func slot(for chat: WhatsAppSender.OpenChat) -> CGRect {
-        let sendMidX = chat.window.maxX - 28          // Send is 36 wide, 10 from the window's edge
-        var slot = CGRect(x: sendMidX - size / 2, y: chat.composer.minY - 12 - size, width: size, height: size)
-        if let other = chat.scrollDown, other.insetBy(dx: -4, dy: -4).intersects(slot) {
-            slot.origin.x = other.minX - size - 6
-        }
+        let emojiMidY = chat.composer.maxY - 12
+        let slot = CGRect(x: chat.composer.maxX - 4 - size, y: emojiMidY - size / 2, width: size, height: size)
         // AX counts from the top-left of the primary screen, AppKit from its bottom-left.
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         return CGRect(x: slot.minX, y: primaryHeight - slot.maxY, width: size, height: size)
@@ -111,7 +108,7 @@ final class WhatsAppLaterButton: NSObject {
         back.layer?.borderWidth = 1
         button.frame = back.bounds
         button.isBordered = false
-        button.font = .systemFont(ofSize: 17)
+        button.font = .systemFont(ofSize: 12)
         button.target = self
         button.action = #selector(clicked)
         button.toolTip = "Send later…"

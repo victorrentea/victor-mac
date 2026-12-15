@@ -54,13 +54,15 @@ final class WhatsAppSenderTests: XCTestCase {
     }
 
     /// The ⏰ sits above Send, and moves left of WhatsApp's own "most recent message" button.
-    func testSlotAvoidsWhatsAppsScrollButton() {
-        let window = CGRect(x: 0, y: 33, width: 1728, height: 1084), box = CGRect(x: 580, y: 1081, width: 1086, height: 22)
-        let free = WhatsAppLaterButton.slot(for: .init(title: "x", text: "y", composer: box, window: window, scrollDown: nil))
-        let taken = WhatsAppLaterButton.slot(for: .init(title: "x", text: "y", composer: box, window: window,
-                                                        scrollDown: CGRect(x: 1686, y: 1020, width: 32, height: 32)))
-        XCTAssertEqual(free.midX, 1700, accuracy: 0.5)
-        XCTAssertLessThan(taken.maxX, 1686)
-        XCTAssertEqual(free.minY, taken.minY)
+    /// Left of the 😊 (which starts at the text area's right end), on the text's bottom line,
+    /// and below the box's top: nothing above it, where the last bubble's ✓✓ ticks are.
+    func testSlotSitsLeftOfTheEmojiButtonInsideTheBox() {
+        let window = CGRect(x: 0, y: 50, width: 1365, height: 1050), box = CGRect(x: 580.5, y: 1064, width: 699.5, height: 22)
+        let slot = WhatsAppLaterButton.slot(for: .init(title: "x", text: "y", composer: box, window: window, scrollDown: nil))
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let ax = CGRect(x: slot.minX, y: primaryHeight - slot.maxY, width: slot.width, height: slot.height)
+        XCTAssertLessThanOrEqual(ax.maxX, box.maxX - 2, "clear of the 😊")
+        XCTAssertEqual(ax.midY, box.maxY - 12, accuracy: 0.5, "level with the 😊")
+        XCTAssertGreaterThanOrEqual(ax.minY, box.minY - 2, "nothing above the box")
     }
 }
