@@ -2240,7 +2240,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         retinaShareRes.apply()
         shareWatch.onChange = { [weak self] sharing in
             VoiceMeter.shared.setSharing(sharing)
-            if let self { self.faceShadow.setZoomSharing(sharing && self.shareWatch.lastRaw.zoom) }
             self?.retinaShareRes.sharing = sharing
             self?.participantClock.tick()
             self?.screenShareMenu.refresh()
@@ -2252,6 +2251,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 self.layoutZoom()
             }
         }
+        // 👤 The face shadow only while Zoom really sends the Retina out — not
+        // for a call, a Teams share (no cut-out there) or a shared window.
+        shareWatch.onZoomRetinaChange = { [weak self] on in self?.faceShadow.setZoomSharing(on) }
         VoiceRoutes.share = shareWatch
         shareWatch.start()
         screenShareMenu.onFaceShadowMode = { [weak self] in self?.faceShadow.apply() }

@@ -13,6 +13,19 @@ import CoreGraphics
 enum ZoomShareWindows {
     static let bundleId = "us.zoom.xos"
 
+    /// 👤 "Zoom is sending **this display** out": an on-screen `Annotation - Zoom`
+    /// window of Zoom's that covers `display` (global top-left points, 4 pt slack).
+    /// Stricter than `isSharing` on purpose — `CptHost` outlives a share, so a
+    /// redeploy mid-call read "sharing" for minutes with nothing shared
+    /// (2026-12-15), and a shared window or other screen is not the Retina.
+    static func sharesDisplay(windows: [ShareWindowInfo], zoomPID: pid_t, display: CGRect) -> Bool {
+        windows.contains { w in
+            w.ownerPID == zoomPID && w.onScreen && w.name?.lowercased() == "annotation - zoom"
+                && abs(w.bounds.minX - display.minX) <= 4 && abs(w.bounds.minY - display.minY) <= 4
+                && abs(w.bounds.width - display.width) <= 4 && abs(w.bounds.height - display.height) <= 4
+        }
+    }
+
     static func isSharing(windowNames: [String]) -> Bool {
         windowNames.contains { name in
             let n = name.lowercased()

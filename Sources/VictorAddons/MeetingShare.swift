@@ -96,10 +96,16 @@ final class MeetingShareWatch {
     private static let zoomShareHost = "/CptHost.app/Contents/MacOS/CptHost"
 
     var onChange: ((Bool) -> Void)?
+    /// 👤 Debounced "Zoom is sending the built-in Retina out" (see
+    /// `ZoomShareWindows.sharesDisplay`) — the face shadow's trigger.
+    var onZoomRetinaChange: ((Bool) -> Void)?
     private(set) var isSharing = false
+    private(set) var zoomSharesRetina = false
     private(set) var lastRaw = (zoom: false, teams: false)
+    private(set) var lastRawRetina = false
     private(set) var force: Force = .auto
     private var debouncer = ShareDebouncer()
+    private var retinaDebouncer = ShareDebouncer()
     private var timer: Timer?
 
     func start() {
@@ -117,25 +123,40 @@ final class MeetingShareWatch {
     /// Main thread.
     private func tick() {
         let raw: Bool
+        let rawRetina: Bool
         switch force {
-        case .on: raw = true
-        case .off: raw = false
+        case .on: raw = true; rawRetina = true
+        case .off: raw = false; rawRetina = false
         case .auto:
             let r = Self.probe()
-            if r != lastRaw && (r.zoom || r.teams || lastRaw.zoom || lastRaw.teams) {
-                overlayInfo("📡 share probe: zoom=\(r.zoom) teams=\(r.teams)")
+            if r.zoom != lastRaw.zoom || r.teams != lastRaw.teams || r.zoomRetina != lastRawRetina,
+               r.zoom || r.teams || lastRaw.zoom || lastRaw.teams || lastRawRetina {
+                overlayInfo("📡 share probe: zoom=\(r.zoom) zoomRetina=\(r.zoomRetina) teams=\(r.teams)")
                 if r.teams != lastRaw.teams { Self.logTeamsWindows() }
+                if r.zoom != lastRaw.zoom || r.zoomRetina != lastRawRetina { Self.logZoomWindows() }
             }
-            lastRaw = r
+            lastRaw = (r.zoom, r.teams)
+            lastRawRetina = r.zoomRetina
             raw = r.zoom || r.teams
+            rawRetina = r.zoomRetina
         }
         // A forced state lands at once — a test hook that waits 2 s is a flaky test.
         let next: Bool
+        let nextRetina: Bool
         if force == .auto {
-            next = debouncer.feed(raw, at: CACurrentMediaTime())
+            let now = CACurrentMediaTime()
+            next = debouncer.feed(raw, at: now)
+            nextRetina = retinaDebouncer.feed(rawRetina, at: now)
         } else {
             debouncer.reset(to: raw)
+            retinaDebouncer.reset(to: rawRetina)
             next = raw
+            nextRetina = rawRetina
+        }
+        if nextRetina != zoomSharesRetina {
+            zoomSharesRetina = nextRetina
+            overlayInfo("📡 Zoom shares the Retina: \(nextRetina ? "ON" : "OFF")")
+            onZoomRetinaChange?(nextRetina)
         }
         guard next != isSharing else { return }
         isSharing = next
@@ -143,22 +164,48 @@ final class MeetingShareWatch {
         onChange?(next)
     }
 
-    static func probe() -> (zoom: Bool, teams: Bool) {
+    static func probe() -> (zoom: Bool, teams: Bool, zoomRetina: Bool) {
         let apps = NSWorkspace.shared.runningApplications
         let zoom = apps.first { $0.bundleIdentifier == ZoomShareWindows.bundleId }
         let teamsPIDs = Set(apps.filter { TeamsShareWindows.bundleIDs.contains($0.bundleIdentifier ?? "") }
             .map(\.processIdentifier))
-        guard zoom != nil || !teamsPIDs.isEmpty else { return (false, false) }
+        guard zoom != nil || !teamsPIDs.isEmpty else { return (false, false, false) }
         let windows = windowList()
         var zoomSharing = false
+        var zoomRetina = false
         if let zoom {
             zoomSharing = FromWalkieWatchdog.processRunning(executableSuffix: zoomShareHost)
                 || ZoomShareWindows.isSharing(windowNames: windows
                     .filter { $0.ownerPID == zoom.processIdentifier && $0.onScreen }.compactMap(\.name))
+            if let retina = builtInDisplay() {
+                zoomRetina = ZoomShareWindows.sharesDisplay(windows: windows, zoomPID: zoom.processIdentifier,
+                                                            display: retina)
+            }
         }
         let teams = !teamsPIDs.isEmpty && TeamsShareWindows.isSharing(
             windows: windows, teamsPIDs: teamsPIDs, displays: displays())
-        return (zoomSharing, teams)
+        return (zoomSharing, teams, zoomRetina)
+    }
+
+    /// The built-in Retina, global top-left points; nil in clamshell.
+    static func builtInDisplay() -> CGRect? {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &ids, &count)
+        return ids.first { CGDisplayIsBuiltin($0) != 0 }.map { CGDisplayBounds($0) }
+    }
+
+    /// One line per named Zoom window: pins down what Zoom shows during a call
+    /// with and without a share, should the Retina trigger ever misread.
+    private static func logZoomWindows() {
+        guard let zoom = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == ZoomShareWindows.bundleId }) else { return }
+        overlayInfo("📡 CptHost running=\(FromWalkieWatchdog.processRunning(executableSuffix: zoomShareHost))")
+        for w in windowList() where w.ownerPID == zoom.processIdentifier && !(w.name ?? "").isEmpty {
+            overlayInfo("📡 zoom window '\(w.name ?? "-")' \(Int(w.bounds.minX)),\(Int(w.bounds.minY)) "
+                + "\(Int(w.bounds.width))×\(Int(w.bounds.height)) onScreen=\(w.onScreen)")
+        }
     }
 
     /// Every window, on-screen or not: Teams hides its bar now and then mid-share.
@@ -195,6 +242,7 @@ final class MeetingShareWatch {
     }
 
     var stateJSON: String {
-        "{\"sharing\":\(isSharing),\"force\":\"\(force.rawValue)\",\"rawZoom\":\(lastRaw.zoom),\"rawTeams\":\(lastRaw.teams)}"
+        "{\"sharing\":\(isSharing),\"zoomSharesRetina\":\(zoomSharesRetina),\"force\":\"\(force.rawValue)\","
+            + "\"rawZoom\":\(lastRaw.zoom),\"rawZoomRetina\":\(lastRawRetina),\"rawTeams\":\(lastRaw.teams)}"
     }
 }
