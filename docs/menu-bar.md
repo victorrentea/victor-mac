@@ -99,7 +99,7 @@ The default is the point, and it is the one thing that could have shipped wrong 
 
 **Nothing is notified when it is clicked**, unlike every other toggle here. The event tap reads `ScrollReversalSettings` itself, on the scroll event it is already holding, so there is no cached mirror and no window in which the tick and the wheel disagree — the failure mode a "push the new value to the component" toggle has by construction. It costs a `UserDefaults` lookup per scroll event, measured at 630 ns (200k reads, `-O`) against a tap whose watchdog is measured in seconds. The mechanism, the trackpad exclusion and why the reversal sits *ahead* of the Cmd+scroll font zoom are in [hotkeys-launchers.md](hotkeys-launchers.md).
 
-## Auto Share Faceover (was "🔊 Zoom Share Prep")
+## Zoom Share with Face in Corner (was "Auto Share Faceover" until 2026-12-15, "🔊 Zoom Share Prep" before that)
 
 A checkbox, default **on** — the second and last default-on row. **Top level since 2026-10-15** (it lived in 👩🏻‍💻 Extra under 🔄), renamed after what it does — share, with Victor's face over the content — in the screens-and-meetings section Victor laid out that day, under a separator:
 

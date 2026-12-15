@@ -448,7 +448,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let virtualDesktopStopTitle = "Stop Virtual Desktop"
     static let virtualDesktopAutoTitle = "Virtual Desktop: auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
-    static let faceoverTitle = "Auto Share Faceover"
+    static let faceoverTitle = "Zoom Share with Face in Corner"
     static let callCaptionsTitle = "Subtitle participants"
     static let participantClockTitle = "Session clock"
     static let faceShadowTitle = "Silhouette when Zoom sharing"
