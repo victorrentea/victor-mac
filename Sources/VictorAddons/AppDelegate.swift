@@ -1983,8 +1983,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // 🔊 Volume keys → our own HUD at the bottom centre; macOS never sees them.
         volumeHUD.start()
-        // 🎙️ The DJI receiver's link button → mute/unmute the voice, with its own square.
-        djiLinkButton.start()
+        // 🎙️ The DJI receiver's link button is **Walkie Talkie's since 2026-12-15** (Victor: *"îți lua
+        // Victor Mac butonul, dar de acum trebuie Walkie Talkie să asculte … nu e de niciun interes să
+        // opresc … microfonul către Zoom"*): not seized here, so its Volume Increment reaches Walkie's
+        // F20 remap — Link pauses / resumes Claude's voice mode, Link ×2 is the ⚡ question there.
+        // `DjiLinkButton` stays for its `/test/dji/link-*` hooks only; nothing mutes the receiver.
         tabletServer?.onTestVolumeHUD = { [weak self] level, muted in
             guard let self else { return "{}" }
             if let level { self.volumeHUD.show(level: level, muted: muted) }

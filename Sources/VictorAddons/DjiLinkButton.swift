@@ -2,6 +2,9 @@ import AppKit
 import CoreAudio
 import IOKit.hid
 
+/// ⛔️ **Not started since 2026-12-15** — the button is Walkie Talkie's (`DjiButton`, `ClaudeVoice.linkPress`);
+/// only the `/test/dji/link-*` hooks still reach this class.
+///
 /// 🎙️ **The receiver's link button mutes the voice.** Victor (2026-11-16): *"când apăs
 /// butonul de link de pe DJI să facă mute întotdeauna la voce și să apară un dreptunghi,
 /// cum apare și volumul"* — a microphone, struck through or not.
