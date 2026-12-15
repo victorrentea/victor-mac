@@ -48,6 +48,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// 🎤 red sticky tab when the DJI receiver delivers only zeros (dead TX).
     private let micDeadAlarm = MicDeadAlarm()
     private let djiNoTxWarning = DjiNoTxWarning()
+    /// 🎤🔇 TX linked, DJI the mic, nothing heard for 5 min → one macOS notification.
+    private let djiSilenceWatch = DjiSilenceWatch()
+    private var djiSilenceTimer: Timer?
     private lazy var djiUnplugWatch = DjiUnplugWatch(
         raise: { [weak self] since in
             self?.micDeadAlarm.raise(since: since, text: DjiUnplugWatch.text(since: since)) },
@@ -830,6 +833,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         self.transcriptionWatcher = watcher
         whisperManager.onStateChanged = { [weak self] running in
             self?.menuBarManager.setTranscribing(running)
+            self?.djiSilenceWatch.whisperRunningChanged(running)
             if running {
                 self?.transcriptionWatcher?.startWatching()
                 self?.silentTranscriptionWarning?.transcriptionStarted()
@@ -845,6 +849,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         whisperManager.onDeviceChanged = { [weak self] emoji in
             self?.menuBarManager.setTranscribeSource(emoji)
             self?.micSourceAnnouncer?.sourceChanged(emoji)
+            self?.djiSilenceWatch.sourceChanged(emoji)
         }
         whisperManager.onAvailableDevicesChanged = { [weak self] devices in
             self?.menuBarManager.setAvailableSources(devices)
@@ -852,8 +857,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Both channels — Victor's mic and the room coming back from Zoom — pulse
         // through here whenever whisper hears something above its threshold. That
         // is the only input the 🏁 sequence has, and the only one it needs.
-        whisperManager.onVoice = { [weak self] _ in
+        whisperManager.onVoice = { [weak self] label in
             self?.trainingEnd.noteVoice()
+            self?.djiSilenceWatch.voice(label)
+        }
+        // 🎤🔇 `DjiSilenceWatch`: checked every 15 s, fires once per silent run.
+        djiSilenceTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+            self?.djiSilenceWatch.tick()
         }
         // The DJI transmitter died and the receiver is streaming zeros
         // (`dead_input.py`). Up until clicked or the audio is back — see `MicDeadAlarm`.
@@ -890,6 +900,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self?.writeDjiGate(state)
             self?.djiNoTxWarning.gateChanged(state)
             self?.djiUnplugWatch.gateChanged(state)
+            self?.djiSilenceWatch.gateChanged(state)
             // Any transmitter linked = the 🎤 red pill goes, whatever raised it.
             // The policy's own `.linkBack` misses the case that matters most
             // (2026-11-27): the receiver powered off with the alarm up, so it
@@ -942,8 +953,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 return self.djiLinkButton.toggleQuestion()
             case "link-button":
                 return self.djiLinkButton.stateJSON()
+            case "silence":
+                // The notification only, as it would read after 5 min of quiet.
+                overlayInfo("🎤🔇 test hook: posting the DJI no-sound notification")
+                DjiSilenceWatch.postNotification(since: Date().addingTimeInterval(-DjiSilenceWatch.silenceLimit))
+                return self.djiSilenceWatch.stateJSON()
+            case "silence-off":
+                DjiSilenceWatch.withdrawNotification()
+                return self.djiSilenceWatch.stateJSON()
+            case "silence-state":
+                return self.djiSilenceWatch.stateJSON()
             default:
-                return "{\"error\":\"kind is battery, link-lost, link-back, no-tx, no-tx-off, link-press, link-double or link-button\"}"
+                return "{\"error\":\"kind is battery, link-lost, link-back, no-tx, no-tx-off, link-press, link-double, link-button, silence, silence-off or silence-state\"}"
             }
             return self.djiReceiver.stateJSON()
         }
