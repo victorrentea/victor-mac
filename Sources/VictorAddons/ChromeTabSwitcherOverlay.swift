@@ -167,9 +167,13 @@ final class ChromeTabSwitcherOverlay {
         required init?(coder: NSCoder) { fatalError() }
 
         func paint(selected: Bool) {
-            layer?.backgroundColor = NSColor(white: 1, alpha: selected ? 0.22 : 0).cgColor
-            label.textColor = NSColor(white: 1, alpha: selected ? 1 : 0.6)
-            thumb.alphaValue = selected ? 1 : 0.85
+            // Victor, 2026-12-15: the 0.22 plate alone "se vede prea slab", so the
+            // selected cell also gets a white ring and the others dim further.
+            layer?.backgroundColor = NSColor(white: 1, alpha: selected ? 0.34 : 0).cgColor
+            layer?.borderWidth = selected ? 3 : 0
+            layer?.borderColor = NSColor(white: 1, alpha: 0.9).cgColor
+            label.textColor = NSColor(white: 1, alpha: selected ? 1 : 0.55)
+            thumb.alphaValue = selected ? 1 : 0.7
         }
 
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
