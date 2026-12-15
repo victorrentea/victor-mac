@@ -311,7 +311,13 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             icon: MenuBarManager.emojiIcon("🖥️"), action: #selector(togglePptPresenterAction))
         menu.addItem(.separator())
 
-        // 🎥 Named after the meeting app that runs; absent when none does.
+        // 🎥 The Zoom group, under a non-clickable "Zoom" header (Victor, 2026-12-15:
+        // "pune titluri în meniu, neclicabile … să înțeleg că sunt Zoom"). ⛶ first, at the top.
+        addHeader("Zoom")
+        add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
+            icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
+            tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
+        // Named after the meeting app that runs; absent when none does.
         let ids = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let zoom = ids.contains("us.zoom.xos")
         let teams = !ids.isDisjoint(with: TeamsMeetingLayout.bundleIDs)
@@ -319,7 +325,6 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             add(zoom && teams ? "Layout Meeting" : teams ? "Layout Teams" : "Layout Zoom",
                 icon: Self.zoomLayoutIcon, action: #selector(layoutZoomAction))
         }
-
         // Right under 🎥 Layout: what acts on its own when a Zoom share starts (Victor,
         // 2026-12-10: "pune fix sub Layout Zoom").
         add(MenuBarManager.ticked(Self.autoLayoutZoomTitle, ZoomAutoLayoutSettings.isEnabled),
@@ -328,19 +333,18 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
         add(MenuBarManager.ticked(Self.callCaptionsTitle, CallCaptions.isEnabled),
             icon: MenuBarManager.emojiIcon("💬"), action: #selector(toggleCallCaptionsAction),
             tip: "Live captions of what the participants say, read off Zoom's/Teams' own audio (never your voice), transcribed on this Mac. Small in the Retina's bottom-right corner and left out of the share; rest the pointer on it and it grows, and the share shows it.")
-        add(MenuBarManager.ticked(Self.participantClockTitle, ParticipantClockSettings.isEnabled),
-            icon: MenuBarManager.emojiIcon("🕰️"), action: #selector(toggleParticipantClockAction),
-            tip: "While you share your screen in Zoom/Teams, the participants' time (today's ☕️ Break country) in a small bubble under the menu bar clock, on every screen. Hidden when their clock reads like yours.")
         add(MenuBarManager.ticked(Self.faceShadowTitle, FaceShadowSettings.mode != .off),
             icon: MenuBarManager.emojiIcon("👤"), action: #selector(toggleFaceShadowAction),
             tip: "While Zoom shares the Retina, a faint 20% silhouette of you on the Retina, exactly where the room sees you cut out over your screen. Only you see it.")
-        // ⛶ and 🎙️ act on Zoom too, so they join its group (Victor, 2026-12-11).
-        add(MenuBarManager.ticked(Self.faceoverTitle, ZoomSharePrepSettings.isEnabled),
-            icon: Self.faceoverIcon, action: #selector(toggleZoomSharePrepAction),
-            tip: "When Zoom's share picker opens: tick Share sound, pick “As background” with you cut out bottom-right, select the Retina and press Share. Hold ⌥ while opening the picker to choose yourself.")
         add(MenuBarManager.ticked(Self.zoomAudioMaxTitle, ZoomAudioMaxSettings.isEnabled),
             icon: MenuBarManager.emojiIcon("🎙️"), action: #selector(toggleZoomAudioMaxAction),
             tip: "When Zoom starts: the default microphone's input volume and the default output's volume to 100% — the two sliders in Zoom › Settings › Audio. Zoom's own share-sound device is left alone.")
+
+        // 🕰️ Not a Zoom thing (it shows for Teams too), so on its own (Victor, 2026-12-15).
+        menu.addItem(.separator())
+        add(MenuBarManager.ticked(Self.participantClockTitle, ParticipantClockSettings.isEnabled),
+            icon: MenuBarManager.emojiIcon("🕰️"), action: #selector(toggleParticipantClockAction),
+            tip: "While you share your screen in Zoom/Teams, the participants' time (today's ☕️ Break country) in a small bubble under the menu bar clock, on every screen. Hidden when their clock reads like yours.")
 
         // 🪞 Victor Mirror's screen, the one shared in place of the Retina — its own group.
         if let mirror {
@@ -373,6 +377,17 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     func rowTitles() -> [String] {
         build()
         return menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    /// A greyed, non-clickable group title (macOS 14's section header when available).
+    private func addHeader(_ title: String) {
+        if #available(macOS 14.0, *) {
+            menu.addItem(.sectionHeader(title: title))
+        } else {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
     }
 
     @discardableResult
@@ -449,7 +464,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     static let virtualDesktopAutoTitle = "Virtual Desktop: auto-start on Zoom/Teams"
     static let autoLayoutZoomTitle = "Auto Layout Zoom on share"
     static let faceoverTitle = "Zoom Share with Face in Corner"
-    static let callCaptionsTitle = "Subtitle participants"
+    static let callCaptionsTitle = "Auto subtitle participants"
     static let participantClockTitle = "Session clock"
     static let faceShadowTitle = "Silhouette when Zoom sharing"
     static let zoomAudioMaxTitle = "Max mic + speaker on Zoom start"
