@@ -2,13 +2,44 @@ import Foundation
 
 /// Pure text rules for 💬 `CallCaptions`, kept apart so they can be tested.
 enum CallCaptionsText {
-    /// `existing` + `new`, one space between, and only the last ~`keep`
-    /// characters, cut at a word boundary so no half word leads.
-    static func append(_ existing: String, _ new: String, keep: Int) -> String {
-        let piece = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard hasWords(piece) else { return existing }
-        let joined = existing.isEmpty ? piece : existing + " " + piece
-        return tail(joined, keep: keep)
+    /// A stretch of transcribed text with its place in the audio, in seconds.
+    struct Piece {
+        let text: String
+        let start: Double
+        let end: Double
+    }
+
+    struct Word: Equatable {
+        var text: String
+        var end: Double = 0
+        /// Someone paused before it: it starts a line of its own.
+        var afterPause = false
+    }
+
+    /// What the pill draws: the last words of the call, `base` older ones cut off.
+    struct Feed {
+        var base = 0
+        var words: [Word]
+        /// `words[..<committed]` are final, the rest may still change.
+        var committed: Int
+
+        init(base: Int, words: [Word], committed: Int) {
+            self.base = base; self.words = words; self.committed = committed
+        }
+
+        /// For the test hook: `|` between words is a pause.
+        init(text: String, partial: String) {
+            func parse(_ s: String) -> [Word] {
+                var pause = false
+                return s.replacingOccurrences(of: "|", with: " | ").split(separator: " ").compactMap {
+                    if $0 == "|" { pause = true; return nil }
+                    defer { pause = false }
+                    return Word(text: String($0), afterPause: pause)
+                }
+            }
+            let finals = parse(text)
+            self.init(base: 0, words: finals + parse(partial), committed: finals.count)
+        }
     }
 
     /// A lone "." is what the transcriber finalizes on a silent or noisy call
@@ -17,65 +48,88 @@ enum CallCaptionsText {
         text.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
     }
 
-    static func tail(_ text: String, keep: Int) -> String {
-        guard text.count > keep else { return text }
-        let cut = String(text.suffix(keep))
-        guard let space = cut.firstIndex(of: " ") else { return cut }
-        return String(cut[cut.index(after: space)...])
-    }
-
-    /// The fewest leading words to drop so `fits` holds: the caption shows the
-    /// *end* of what was said, never a scroll bar. `fits` is given how many
-    /// leading words are dropped; returns that count (all words if none fits).
-    static func wordsToDrop(total: Int, fits: (Int) -> Bool) -> Int {
-        if fits(0) { return 0 }
-        // Monotone: dropping more never makes it taller, so binary search.
-        var lo = 0, hi = total
-        while lo < hi {
-            let mid = (lo + hi) / 2
-            if fits(mid) { hi = mid } else { lo = mid + 1 }
+    /// The words of one result, those that follow a pause marked.
+    ///
+    /// A pause belongs to the first word that ends after it does, whatever that
+    /// word's start says: the transcriber stretches words over silence. `after`
+    /// is the end of the word before this result, so a pause already given to an
+    /// earlier word is not given again. A volatile result has one time range for
+    /// all its words, so only a pause around its start can be placed; one further
+    /// in waits for the final.
+    static func words(_ pieces: [Piece], after: Double, pauses: [SpeechPauses.Pause]) -> [Word] {
+        var timed: [(text: String, start: Double, end: Double)] = []
+        var glue = false
+        for p in pieces {
+            let parts = p.text.split(whereSeparator: \.isWhitespace).map(String.init)
+            for (i, part) in parts.enumerated() {
+                if i == 0, glue, p.text.first?.isWhitespace == false, let last = timed.last {
+                    timed[timed.count - 1] = (last.text + part, last.start, p.end)
+                } else {
+                    timed.append((part, p.start, p.end))
+                }
+            }
+            if !p.text.isEmpty { glue = p.text.last?.isWhitespace == false }
         }
-        return lo
+        timed.removeAll { !hasWords($0.text) }
+        let slack = 0.1
+        var previousEnd = after
+        return timed.enumerated().map { i, w in
+            let sharesRange = timed.count > 1 && timed[i == 0 ? 1 : i - 1].start == w.start
+            let paused = pauses.contains { p in
+                p.end >= previousEnd - slack && p.end < w.end - slack / 2
+                    && (!sharesRange || i == 0 && p.start <= w.start + 0.2)
+            }
+            previousEnd = max(previousEnd, w.end)
+            return Word(text: w.text, end: w.end, afterPause: paused)
+        }
+    }
+}
+
+/// Finds where the call went quiet, on the clock of the audio fed so far.
+struct SpeechPauses {
+    struct Pause: Equatable {
+        let start: Double
+        let end: Double
+    }
+    /// Shorter than this is a breath inside a sentence.
+    static let minPause = 0.8
+    /// RMS under which a window is silence (−46 dBFS; Zoom and Teams send
+    /// noise-suppressed voices, speech sits 20 dB and more above it).
+    static let silence: Float = 0.005
+    private static let window = 0.05
+
+    private(set) var found: [Pause] = []
+    private let sampleRate: Double
+    private var fed = 0
+    private var quietFrom: Double? = 0
+    private var sum: Float = 0
+    private var count = 0
+
+    init(sampleRate: Double) { self.sampleRate = sampleRate }
+
+    mutating func feed(_ samples: [Float]) {
+        for s in samples {
+            sum += s * s
+            count += 1
+            fed += 1
+            guard Double(count) >= Self.window * sampleRate else { continue }
+            let end = Double(fed) / sampleRate
+            let start = end - Double(count) / sampleRate
+            if (sum / Float(count)).squareRoot() < Self.silence {
+                if quietFrom == nil { quietFrom = start }
+            } else {
+                if let from = quietFrom, start - from >= Self.minPause { found.append(Pause(start: from, end: start)) }
+                quietFrom = nil
+            }
+            sum = 0; count = 0
+        }
     }
 
-    // MARK: - Fade-out after reading time (2026-12-16)
-
-    /// Victor: *"să facă fade-out după ce probabil le-am citit — dublu timp cât mi-ar
-    /// trebui să le citesc"*. Adult silent reading is ~240 words a minute, 4 a second.
-    static let readingWordsPerSecond = 4.0
-    /// The "dublu timp".
-    static let readingFactor = 2.0
-    /// Even "yes." stays this long.
-    static let minHold = 2.0
-
-    /// Seconds a caption of `words` words stays up: twice the time to read it.
-    static func readSeconds(words: Int) -> Double {
-        readingFactor * Double(max(0, words)) / readingWordsPerSecond
+    /// The audio itself stopped coming for a while.
+    mutating func gap() {
+        let now = Double(fed) / sampleRate
+        found.append(Pause(start: now, end: now))
     }
 
-    /// When the caption may fade, all in seconds on one clock. Each new word
-    /// adds its reading time to a queue that starts no earlier than `now`; the
-    /// queue never runs longer than reading everything still on screen
-    /// (`shownWords` — words pushed off the top need no reading), and never
-    /// shorter than `minHold`.
-    static func readUntil(previous: Double, now: Double, newWords: Int, shownWords: Int) -> Double {
-        let queued = max(previous, now) + readSeconds(words: newWords)
-        let cap = now + readSeconds(words: shownWords)
-        return max(min(queued, cap), now + minHold)
-    }
-
-    /// `finals` minus what was already on screen when the caption last faded
-    /// (`seen`, the finals of that moment), so the next sentence does not bring
-    /// the read one back. The engine keeps only a tail of the finals, so the
-    /// match is on the end of `seen`; no match means all of it scrolled out.
-    static func unseen(_ finals: String, after seen: String) -> String {
-        guard hasWords(seen) else { return finals }
-        let anchor = tail(seen, keep: 120)
-        guard !anchor.isEmpty, let r = finals.range(of: anchor, options: .backwards) else { return finals }
-        return String(finals[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func wordCount(_ text: String) -> Int {
-        text.split(whereSeparator: { $0.isWhitespace }).count
-    }
+    mutating func forget(before t: Double) { found.removeAll { $0.end < t } }
 }

@@ -2,48 +2,130 @@ import XCTest
 @testable import VictorAddons
 
 final class CallCaptionsTextTests: XCTestCase {
-    func testAppendJoinsWithOneSpace() {
-        XCTAssertEqual(CallCaptionsText.append("", " hello ", keep: 100), "hello")
-        XCTAssertEqual(CallCaptionsText.append("hello", "world", keep: 100), "hello world")
-        XCTAssertEqual(CallCaptionsText.append("hello", "  ", keep: 100), "hello")
-        XCTAssertEqual(CallCaptionsText.append("hello", ".", keep: 100), "hello")
-        XCTAssertEqual(CallCaptionsText.append("", " . ", keep: 100), "")
+    private typealias T = CallCaptionsText
+
+    func testALoneFullStopIsNoWord() {
+        XCTAssertFalse(T.hasWords(" . "))
+        XCTAssertTrue(T.words([.init(text: " .", start: 0, end: 1)], after: 0, pauses: []).isEmpty)
     }
 
-    func testTailCutsAtAWordBoundary() {
-        XCTAssertEqual(CallCaptionsText.tail("alpha beta gamma", keep: 9), "gamma")
-        XCTAssertEqual(CallCaptionsText.tail("short", keep: 9), "short")
+    func testRunsInsideOneWordAreGlued() {
+        let w = T.words([.init(text: " mod", start: 0, end: 1), .init(text: "ule", start: 1, end: 2),
+                         .init(text: " next", start: 2, end: 3)], after: 0, pauses: [])
+        XCTAssertEqual(w.map(\.text), ["module", "next"])
+        XCTAssertEqual(w[0].end, 2)
     }
 
-    func testWordsToDropFindsTheFewest() {
-        // Fits once at most 4 of 10 words remain.
-        XCTAssertEqual(CallCaptionsText.wordsToDrop(total: 10) { 10 - $0 <= 4 }, 6)
-        XCTAssertEqual(CallCaptionsText.wordsToDrop(total: 10) { _ in true }, 0)
-        XCTAssertEqual(CallCaptionsText.wordsToDrop(total: 3) { $0 >= 3 }, 3)
+    /// Times as the transcriber gave them on 2026-12-16: the pause is inside "Yes,".
+    func testAPauseGoesToTheFirstWordEndingAfterIt() {
+        let w = T.words([.init(text: " Yes,", start: 3.06, end: 4.5), .init(text: " exactly.", start: 4.5, end: 5.16)],
+                        after: 2.94, pauses: [.init(start: 2.7, end: 4.2)])
+        XCTAssertEqual(w.map(\.afterPause), [true, false])
     }
 
-    func testReadingTimeIsTwiceFourWordsASecond() {
-        XCTAssertEqual(CallCaptionsText.readSeconds(words: 8), 4, accuracy: 0.001)
-        XCTAssertEqual(CallCaptionsText.readSeconds(words: 0), 0, accuracy: 0.001)
+    func testAPauseBetweenTwoWordsOfAFinal() {
+        let w = T.words([.init(text: "one", start: 0, end: 1), .init(text: " two", start: 1, end: 3)],
+                        after: 0, pauses: [.init(start: 1, end: 2.5)])
+        XCTAssertEqual(w.map(\.afterPause), [false, true])
     }
 
-    func testReadUntilQueuesNewWordsCappedByWhatIsShown() {
-        // 10 new words at t=100: 5 s of reading.
-        XCTAssertEqual(CallCaptionsText.readUntil(previous: 0, now: 100, newWords: 10, shownWords: 10), 105, accuracy: 0.001)
-        // Another 10 a second later: queued after the first 10 (110), shown 20 caps at 111.
-        XCTAssertEqual(CallCaptionsText.readUntil(previous: 105, now: 101, newWords: 10, shownWords: 20), 110, accuracy: 0.001)
-        // A long monologue: the queue is capped by what still fits on screen (24 words = 12 s).
-        XCTAssertEqual(CallCaptionsText.readUntil(previous: 160, now: 120, newWords: 6, shownWords: 24), 132, accuracy: 0.001)
-        // One word still gets the minimum hold.
-        XCTAssertEqual(CallCaptionsText.readUntil(previous: 0, now: 50, newWords: 1, shownWords: 1), 52, accuracy: 0.001)
+    func testAVolatileResultBreaksOnlyAtItsStart() {
+        let piece = T.Piece(text: " And then we", start: 7.8, end: 11.6)
+        XCTAssertEqual(T.words([piece], after: 7.74, pauses: [.init(start: 7, end: 10.5)]).map(\.afterPause),
+                       [true, false, false])
+        XCTAssertEqual(T.words([piece], after: 7.74, pauses: [.init(start: 9, end: 10.5)]).map(\.afterPause),
+                       [false, false, false])
     }
 
-    func testUnseenDropsWhatFadedAlready() {
-        XCTAssertEqual(CallCaptionsText.unseen("hello there. how are you", after: "hello there."), "how are you")
-        XCTAssertEqual(CallCaptionsText.unseen("hello there.", after: "hello there."), "")
-        XCTAssertEqual(CallCaptionsText.unseen("brand new words", after: ""), "brand new words")
-        // The seen text scrolled out of the engine's tail entirely: everything is new.
-        XCTAssertEqual(CallCaptionsText.unseen("something else", after: "old stuff"), "something else")
+    /// The pause came after "That one", inside the volatile's one long range.
+    func testAPauseAfterAVolatileIsNotGivenToIt() {
+        XCTAssertEqual(T.words([.init(text: " That one", start: 5.22, end: 6.8)], after: 5.16,
+                               pauses: [.init(start: 5.8, end: 6.7)]).map(\.afterPause), [false, false])
+    }
+
+    func testPausesAreFoundInTheAudio() {
+        var p = SpeechPauses(sampleRate: 1000)
+        let loud = [Float](repeating: 0.1, count: 1000)
+        p.feed(loud); p.feed([Float](repeating: 0, count: 500)); p.feed(loud)
+        XCTAssertTrue(p.found.isEmpty, "half a second is a breath")
+        p.feed([Float](repeating: 0, count: 1000)); p.feed(loud)
+        XCTAssertEqual(p.found.count, 1)
+        XCTAssertEqual(p.found[0].start, 2.5, accuracy: 0.06)
+        XCTAssertEqual(p.found[0].end, 3.5, accuracy: 0.06)
+    }
+
+    // MARK: - The lines on screen
+
+    private func ticker() -> LiveCaptionBand.TickerView {
+        let v = LiveCaptionBand.TickerView(style: CallCaptionsPill.style)
+        v.canvas = CallCaptionsPill.canvas
+        return v
+    }
+
+    func testAPauseStartsANewLine() {
+        let v = ticker()
+        v.setWords(["hello", "there"], committed: 2)
+        v.setWords(["hello", "there", "yes"], committed: 2, breaks: [2])
+        XCTAssertEqual(v.lineTexts, ["hello there", "yes"])
+    }
+
+    func testAPauseFoundLaterSplitsTheLine() {
+        let v = ticker()
+        v.setWords(["hello", "there", "yes"], committed: 0)
+        v.setWords(["hello", "there", "yes"], committed: 3, breaks: [2])
+        XCTAssertEqual(v.lineTexts, ["hello there", "yes"])
+    }
+
+    func testAnOldLineLeavesAfterItsOwnReadTimeAndNeverComesBack() {
+        let v = ticker()
+        v.setWords(["hello", "there"], committed: 0)
+        let t = CACurrentMediaTime()
+        v.advance(dt: 0.01, now: t + 1)
+        XCTAssertEqual(v.lineTexts, ["hello there"])
+        v.advance(dt: 0.01, now: t + 2.5)
+        XCTAssertEqual(v.lineTexts, [])
+        // The final comes late and shorter: still gone.
+        v.setWords(["hello"], committed: 1)
+        XCTAssertEqual(v.lineTexts, [])
+        v.setWords(["hello", "so"], committed: 1, breaks: [1])
+        XCTAssertEqual(v.lineTexts, ["so"])
+    }
+
+    func testACorrectionThatOverflowsWraps() {
+        let v = ticker()
+        let short = (0..<12).map { "w\($0)" }
+        v.setWords(short, committed: 0)
+        XCTAssertEqual(v.lineTexts.count, 1)
+        v.setWords(short.map { $0 == "w0" ? $0 : "lengthened" + $0 }, committed: 12)
+        XCTAssertGreaterThan(v.lineTexts.count, 1)
+        XCTAssertEqual(v.lineTexts.joined(separator: " ").split(separator: " ").last, "lengthenedw11")
+    }
+
+    func testHoldKeepsLines() {
+        let v = ticker()
+        v.setWords(["a", "b"], committed: 2, breaks: [1])
+        let t = CACurrentMediaTime()
+        v.hold = .all
+        v.advance(dt: 0.01, now: t + 60)
+        XCTAssertEqual(v.lineTexts, ["a", "b"])
+        v.hold = .last
+        v.advance(dt: 0.01, now: t + 61)
+        v.advance(dt: 0.01, now: t + 62)
+        XCTAssertEqual(v.lineTexts, ["b"])
+    }
+
+    func testCuttingTheHeadKeepsTheLines() {
+        let v = ticker()
+        v.setWords(["a", "b", "c"], committed: 3, breaks: [1, 2])
+        v.advance(dt: 0.01, now: CACurrentMediaTime() + 5)
+        XCTAssertEqual(v.lineTexts, ["b", "c"])
+        v.dropHead(1)
+        v.setWords(["b", "c", "d"], committed: 3, breaks: [0, 1])
+        XCTAssertEqual(v.lineTexts, ["b", "c d"])
+    }
+
+    func testAGrowingLastWordIsNotACorrection() {
+        XCTAssertEqual(LiveCaptionBand.TickerView.align(["the", "mod"], ["the", "module"], growing: true).count, 2)
+        XCTAssertEqual(LiveCaptionBand.TickerView.align(["the", "mod"], ["the", "module"]).count, 1)
     }
 }
-

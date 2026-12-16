@@ -11,7 +11,8 @@ import AVFoundation
 ///   it gets a second listener here beside whisper's socket;
 /// - **the words**: `CallCaptionsEngine`, Apple's on-device transcriber
 ///   (macOS 26) — nothing leaves the Mac, English only;
-/// - **the view**: `CallCaptionsPill`, small at the bottom centre, big on hover.
+/// - **the view**: `CallCaptionsPill`, faint at the bottom centre, solid under the
+///   pointer, big and shared after a click.
 ///
 /// A tick in the 📡 screen-share menu, remembered. The pill goes at the
 /// bottom centre of the Retina — the screen that is shared and projected
@@ -64,7 +65,7 @@ final class CallCaptions {
         let engine = CallCaptionsEngine()
         self.engine = engine
         status = "loading"
-        engine.onText = { [weak self] finals, volatile in self?.pill.setText(finals: finals, volatile: volatile) }
+        engine.onText = { [weak self] feed in self?.pill.show(feed) }
         engine.onFailed = { [weak self] why in
             overlayError("CallCaptions: transcriber stopped: \(why)")
             self?.status = "failed: \(why)"
@@ -106,7 +107,7 @@ final class CallCaptions {
     // MARK: - Test hook
 
     /// `/test/call-captions` — `on=1|0`, `screen=ext|retina`,
-    /// `hover=1|0|auto`, `capturable=1|0` (small one visible to screencapture), `text=…&partial=…` (straight to the pill),
+    /// `hover=1|0|auto`, `big=1|0` (what a click toggles), `capturable=1|0` (small one visible to screencapture), `text=…&partial=…` (straight to the pill; `|` is a pause),
     /// `file=<audio path>` (fed at real time through the engine, as if Zoom played it).
     func handleTest(_ q: [String: String]) -> String {
         if let on = q["on"] {
@@ -119,9 +120,10 @@ final class CallCaptions {
             setEnabled(on == "1", screen: screen)
         }
         if let h = q["hover"] { pill.testHover = h == "auto" ? nil : h == "1" }
+        if let b = q["big"] { pill.setBig(b == "1") }
         if let c = q["capturable"] { pill.testCapturable = c == "1" }
         if q["text"] != nil || q["partial"] != nil {
-            pill.setText(finals: q["text"] ?? "", volatile: q["partial"] ?? "")
+            pill.show(CallCaptionsText.Feed(text: q["text"] ?? "", partial: q["partial"] ?? ""))
         }
         if let path = q["file"] { feedFile(path) }
         return stateJSON()
@@ -131,8 +133,8 @@ final class CallCaptions {
         let f = pill.frame
         let obj: [String: Any] = [
             "enabled": Self.isEnabled, "status": status, "locale": Self.localeID,
-            "tapLive": tapLive(), "shown": pill.isShown, "hovered": pill.hovered,
-            "fontSize": Double(pill.fontSize), "shared": pill.isShared, "text": pill.shownText,
+            "tapLive": tapLive(), "shown": pill.isShown, "hovered": pill.hovered, "big": pill.isBig,
+            "fontSize": Double(pill.fontSize), "shared": pill.isShared, "lines": pill.lines, "opacity": Double(pill.opacity),
             "frame": [Double(f.minX), Double(f.minY), Double(f.width), Double(f.height)],
             "screen": pill.screen?.localizedName ?? NSNull(),
         ]

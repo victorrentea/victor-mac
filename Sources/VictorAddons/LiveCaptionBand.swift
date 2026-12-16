@@ -10,6 +10,8 @@ import AppKit
 /// first one"* — and the caller passes it in (`setOpen(_:on:)`). Everything
 /// below is Walkie's own history and still describes the drawing exactly;
 /// a fix to the motion belongs in both copies.
+/// `TickerView`, the drawing, also serves 💬 `CallCaptionsPill` since 2026-12-16,
+/// through `Style`; the defaults are this band.
 ///
 /// **The live caption as a film subtitle across the top of the screen**
 /// (2026-09-26). Victor: *"pui subtitrarea live pe o bandă de înălțime 80 px pe
@@ -132,12 +134,12 @@ final class LiveCaptionBand {
     static let maxLineShare: CGFloat = 0.8
     /// Above the first line's box and below the second's: the backdrop's
     /// padding and `edgeGap`.
-    private static let padTop: CGFloat = 12
-    private static let padBottom: CGFloat = 12
+    fileprivate static let padTop: CGFloat = 12
+    fileprivate static let padBottom: CGFloat = 12
     /// Line box to line box.
-    static let linePitch: CGFloat = (TickerView.lineHeight + 3).rounded(.up)
+    static let linePitch: CGFloat = Style().linePitch
     /// Two lines and the padding (80 pt for one 38 pt line before 2026-09-28).
-    static let bandHeight: CGFloat = padTop + linePitch + TickerView.lineHeight + padBottom
+    static let bandHeight: CGFloat = Style().height
     /// **The backdrop** (2026-09-28): 10 pt around the text on every side.
     static let backdropPad: CGFloat = 10
     static let backdropRadius: CGFloat = 8
@@ -148,11 +150,11 @@ final class LiveCaptionBand {
     static let dodgeSlack: CGFloat = 12
     static let dodgeDebounce: CFTimeInterval = 0.25
 
-    private static let vMax: CGFloat = 700
+    fileprivate static let vMax: CGFloat = 700
     /// **Elastic, not a ramp** (Victor, 2026-09-26: *"o mișcare elastică
     /// blândă"*): a line's re-centring approaches its target exponentially with
     /// this time constant.
-    private static let ease: CGFloat = 0.45
+    fileprivate static let ease: CGFloat = 0.45
     /// **A replacement is a swap in three overlapping beats** (Victor,
     /// 2026-09-26): the old words fade out over the first half of `swap`, the
     /// rest of the line glides elastically to make room (`reflow`), and the
@@ -371,8 +373,88 @@ final class LiveCaptionBand {
 
     // MARK: - The view
 
-    /// Draws up to two lines of subtitle text (plus the ones rolling out).
-    fileprivate final class TickerView: NSView {
+    /// What differs between the two captions drawn by `TickerView`: this band,
+    /// and 💬 the participants' pill (`CallCaptionsPill`, since 2026-12-16).
+    struct Style {
+        var fontSize = LiveCaptionBand.fontSize
+        var maxLineShare = LiveCaptionBand.maxLineShare
+        var maxLines = 2
+        var backdropColour = LiveCaptionBand.backdropColour
+        var readMin = LiveCaptionBand.readMin
+        var readPerWord = LiveCaptionBand.readPerWord
+        /// **A conversation, not a dictation** (the pill): lines break where the
+        /// caller says someone paused, not at a committed full stop; each line
+        /// has its own read clock from its own last word, so an old one leaves
+        /// while the talk goes on below it; a revision never brings back words
+        /// that rolled out; a last word still growing ("mod" → "module") is the
+        /// same word, not a correction.
+        var conversation = false
+        func readTime(words: Int) -> CFTimeInterval { max(readMin, readPerWord * Double(words)) }
+        var font: NSFont { .systemFont(ofSize: fontSize, weight: LiveCaptionBand.fontWeight) }
+        var lineHeight: CGFloat { NSAttributedString(string: "Ag", attributes: [.font: font]).size().height }
+        var linePitch: CGFloat { (lineHeight + 3).rounded(.up) }
+        var height: CGFloat {
+            LiveCaptionBand.padTop + CGFloat(maxLines - 1) * linePitch + lineHeight + LiveCaptionBand.padBottom
+        }
+    }
+
+    /// Draws up to `style.maxLines` lines of subtitle text (plus the ones rolling out).
+    final class TickerView: NSView {
+        let style: Style
+        private let lineHeight: CGFloat
+        private let linePitch: CGFloat
+        /// The size the text is laid out in, when it is not the view's own: the
+        /// drawing is then scaled to fill the view, so growing the view enlarges
+        /// the same lines without re-wrapping them.
+        var canvas: NSSize?
+        private var area: NSRect { canvas.map { NSRect(origin: .zero, size: $0) } ?? bounds }
+        /// Lines the read clock may not take: `all` while being read under the
+        /// pointer, `last` while the pill is big.
+        enum Hold { case none, last, all }
+        var hold = Hold.none
+        /// No line leaves before this (a moment after the pointer goes).
+        var holdUntil: CFTimeInterval = 0
+        var onClick: (() -> Void)?
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { onClick?() }
+
+        init(style: Style = Style()) {
+            self.style = style
+            lineHeight = style.lineHeight
+            linePitch = style.linePitch
+            let font = style.font
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.9)
+            shadow.shadowBlurRadius = 6
+            shadow.shadowOffset = NSSize(width: 0, height: -2)
+            shadowAttributes = [.font: font, .foregroundColor: NSColor.black, .shadow: shadow]
+            strokeAttributes = [.font: font, .foregroundColor: NSColor.black,
+                                .strokeColor: NSColor.black, .strokeWidth: 9.0]
+            fillAttributes = [.font: font, .foregroundColor: NSColor.white]
+            spaceWidth = NSAttributedString(string: " ", attributes: fillAttributes).size().width
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        /// Nothing drawn and nothing on its way out.
+        var isBlank: Bool { lines.isEmpty && leaving.isEmpty && backdropAlpha == 0 }
+        var hasLines: Bool { !lines.isEmpty }
+        /// The lines on screen, top first.
+        var lineTexts: [String] { ranges().map { r in r.map { words[dropped + $0] }.joined(separator: " ") } }
+
+        /// The caller cut `n` words off the head of its text (a call lasts hours).
+        func dropHead(_ n: Int) {
+            guard n > 0 else { return }
+            while dropped < n, !lines.isEmpty { lift() }
+            let n = min(n, words.count)
+            words.removeFirst(n)
+            dropped = max(0, dropped - n)
+            committed = max(0, committed - n)
+            bornAt = Dictionary(uniqueKeysWithValues: bornAt.compactMap { $0 >= n ? ($0 - n, $1) : nil })
+            gentleBorn = Set(gentleBorn.compactMap { $0 >= n ? $0 - n : nil })
+            breakBefore = breakBefore.flatMap { $0 >= n ? $0 - n : nil }
+        }
+
         /// One line on the band. `slot` is where it is drawn (0 top, 1 below,
         /// negative above the band while rolling out), easing toward
         /// `slotTarget`; `anchor` is the x of its first word, easing toward
@@ -386,7 +468,10 @@ final class LiveCaptionBand {
             var slotTarget: CGFloat
             /// Why it began: `first`, `full` (the 80 % wrap), `sentence` or
             /// `speaker` (a new voice, split out of a line by a correction).
+            /// `pause`: the caller's `breaks` (someone stopped talking).
             let reason: String
+            /// When its last word arrived: the read clock of a conversation.
+            var lastWordAt: CFTimeInterval = 0
         }
         /// A line pushed out, drawn from a snapshot while it glides up and fades.
         struct Leaving {
@@ -445,7 +530,7 @@ final class LiveCaptionBand {
         private(set) var backdropTarget: NSRect?
         private var lastBackdropTarget: NSRect?
         private(set) var backdropAlpha: CGFloat = 0
-        private static let spaceWidth = NSAttributedString(string: " ", attributes: fillAttributes).size().width
+        private let spaceWidth: CGFloat
 
         /// **How far each visible word has come in**, 0…1: its revealed ink,
         /// the share of its width its line's centring counts.
@@ -482,29 +567,17 @@ final class LiveCaptionBand {
         /// screenshot, 2026-09-26). So: the shadow under everything, the black
         /// outline (a positive `strokeWidth` is stroke only, centred on the
         /// glyph edge), then the fill on top covering the inner half.
-        private static let font = NSFont.systemFont(ofSize: LiveCaptionBand.fontSize, weight: LiveCaptionBand.fontWeight)
-        private static let shadowAttributes: [NSAttributedString.Key: Any] = {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.9)
-            shadow.shadowBlurRadius = 6
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            return [.font: font, .foregroundColor: NSColor.black, .shadow: shadow]
-        }()
-        private static let strokeAttributes: [NSAttributedString.Key: Any] = [
-            .font: font, .foregroundColor: NSColor.black, .strokeColor: NSColor.black, .strokeWidth: 9.0,
-        ]
-        private static let fillAttributes: [NSAttributedString.Key: Any] = [
-            .font: font, .foregroundColor: NSColor.white,
-        ]
+        private let shadowAttributes: [NSAttributedString.Key: Any]
+        private let strokeAttributes: [NSAttributedString.Key: Any]
+        private let fillAttributes: [NSAttributedString.Key: Any]
         /// The faded yellow a correction starts from — and the softer one a
         /// batch correction starts from (*"corecțiile intră blând, atenuat"*).
         private static let correctionColour = NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.45, alpha: 1)
         private static let gentleColour = NSColor(calibratedRed: 1.0, green: 0.95, blue: 0.78, alpha: 1)
         /// Absolute indices of the words born gentle.
         private var gentleBorn = Set<Int>()
-        static let lineHeight = NSAttributedString(string: "Ag", attributes: fillAttributes).size().height
 
-        private var maxLineWidth: CGFloat { LiveCaptionBand.maxLineShare * bounds.width }
+        private var maxLineWidth: CGFloat { style.maxLineShare * area.width }
 
         /// The visible-word range of each line, by line index (lines are in
         /// order and `lineOf` never decreases).
@@ -529,9 +602,9 @@ final class LiveCaptionBand {
             for (i, r) in rs.enumerated() {
                 guard let first = r.first, let last = r.last else { continue }
                 let start = lines[i].anchor + shown[first]
-                let end = lines[i].anchor + visibleWidth(r) - Self.spaceWidth * (last < a.count ? a[last] : 1)
+                let end = lines[i].anchor + visibleWidth(r) - spaceWidth * (last < a.count ? a[last] : 1)
                 guard end - start >= 1 else { continue }
-                out.append(NSRect(x: start, y: y(forSlot: lines[i].slot), width: end - start, height: Self.lineHeight))
+                out.append(NSRect(x: start, y: y(forSlot: lines[i].slot), width: end - start, height: lineHeight))
             }
             return out
         }
@@ -592,7 +665,7 @@ final class LiveCaptionBand {
             guard let first = r.first else { return current }
             let start = shown[first]
             let end = visibleWidth(r)
-            return bounds.width / 2 - (start + end) / 2
+            return area.width / 2 - (start + end) / 2
         }
 
         /// What `GET /test/state` reports, for an assertion at a desk.
@@ -614,19 +687,19 @@ final class LiveCaptionBand {
                         "width": Double(targetWidth(r)), "visibleWidth": Double(vis),
                         "centre": Double(l.anchor + (start + vis) / 2),
                         "opacity": r.map { Double(((($0 < seen.count ? seen[$0] : 1)) * 100).rounded() / 100) },
-                        "readTime": LiveCaptionBand.readTime(words: r.count), "reason": l.reason,
+                        "readTime": style.readTime(words: r.count), "reason": l.reason,
                         "landed": still[i]]
             }
             let index = Dictionary(uniqueKeysWithValues: lines.enumerated().map { ($1.id, $0) })
             let silent = now - max(lastWordsAt, lastLiftAt)
-            let liftIn: Any = rs.first.map { LiveCaptionBand.readTime(words: $0.count) - silent } ?? NSNull()
+            let liftIn: Any = rs.first.map { style.readTime(words: $0.count) - silent } ?? NSNull()
             return ["words": words.count, "dropped": dropped, "committed": committed,
                     "lines": lineDescs, "lineOf": lineOf.map { index[$0] ?? -1 },
                     "leaving": leaving.map { ["id": $0.line.id, "slot": Double($0.line.slot), "words": $0.words.count] as [String: Any] },
                     "lifts": lifts, "breakBefore": breakBefore.map { $0 as Any } ?? NSNull(),
-                    "bandWidth": Double(bounds.width), "bandHeight": Double(bounds.height),
-                    "maxLineWidth": Double(maxLineWidth), "linePitch": Double(LiveCaptionBand.linePitch),
-                    "fontSize": Double(LiveCaptionBand.fontSize), "fontWeight": "semibold",
+                    "bandWidth": Double(area.width), "bandHeight": Double(area.height),
+                    "maxLineWidth": Double(maxLineWidth), "linePitch": Double(linePitch),
+                    "fontSize": Double(style.fontSize), "fontWeight": "semibold",
                     "velocity": Double(lines.map { abs($0.velocity) }.max() ?? 0),
                     "appear": a.map { Double(($0 * 100).rounded() / 100) },
                     "widths": widths.map { Double(($0 * 10).rounded() / 10) },
@@ -635,7 +708,7 @@ final class LiveCaptionBand {
                     "opacity": seen.map { Double(($0 * 100).rounded() / 100) },
                     "reveal": reveal.map { r -> Any in r.map { Double($0.rounded()) } ?? NSNull() },
                     "revealSpeed": Double(LiveCaptionBand.revealSpeed),
-                    "readMin": LiveCaptionBand.readMin, "readPerWord": LiveCaptionBand.readPerWord,
+                    "readMin": style.readMin, "readPerWord": style.readPerWord,
                     "idleFor": Double(now - lastWordsAt), "silentFor": Double(silent), "liftIn": liftIn,
                     "glyphAlphas": glyphAlphas.map { $0.map { Double(($0 * 100).rounded() / 100) } }]
         }
@@ -666,20 +739,25 @@ final class LiveCaptionBand {
             return ".?!…".contains(last)
         }
 
-        func setWords(_ new: [String], committed newCommitted: Int, gentle: Bool = false, speakers: [Int] = []) {
-            guard new != words || newCommitted != committed else { return split(atSpeakers: speakers) }
+        func setWords(_ new: [String], committed newCommitted: Int, gentle: Bool = false, speakers: [Int] = [],
+                      breaks: [Int] = []) {
+            defer {
+                split(at: breaks, reason: "pause")
+                if style.conversation { wrapOverflow() }
+            }
+            guard new != words || newCommitted != committed else { return split(at: speakers, reason: "speaker") }
             let oldCommitted = committed
             committed = min(newCommitted, new.count)
             // **A commit that ends a sentence** (2026-09-28): the next word
             // starts a new line. A gentle batch correction is not a pause.
-            if !gentle, committed > oldCommitted, committed > 0, Self.endsSentence(new[committed - 1]) {
+            if !gentle, !style.conversation, committed > oldCommitted, committed > 0, Self.endsSentence(new[committed - 1]) {
                 breakBefore = committed
             }
             retarget()
-            guard new != words else { return split(atSpeakers: speakers) }
+            guard new != words else { return split(at: speakers, reason: "speaker") }
             let old = words
             let stamp = CACurrentMediaTime()
-            if !gentle { lastWordsAt = stamp }
+            if !gentle, !style.conversation { lastWordsAt = stamp }
             // A gentle correction while every line has already rolled out:
             // nothing on screen to correct, and nothing to show.
             if gentle, lines.isEmpty, !old.isEmpty {
@@ -695,7 +773,7 @@ final class LiveCaptionBand {
             let oldDropped = dropped
             var pairs: [(Int, Int)] = []
             var freshAll = old.isEmpty
-            if !old.isEmpty, new.count <= dropped {
+            if !old.isEmpty, new.count <= dropped, !style.conversation {
                 liftAll()
                 dropped = 0
                 freshAll = true
@@ -707,7 +785,7 @@ final class LiveCaptionBand {
                 // The whole sentence is aligned, so a revision among the words
                 // already gone moves `dropped` with it instead of pulling one
                 // of them back onto the band.
-                let all = Self.align(old, new)
+                let all = Self.align(old, new, growing: style.conversation)
                 var newDropped = min(dropped, new.count)
                 if dropped > 0 {
                     let p = all.last(where: { $0.0 < oldDropped })
@@ -775,7 +853,7 @@ final class LiveCaptionBand {
                 }
                 prev = (o, n)
             }
-            widths = newVisible.map { Self.width(of: $0) }
+            widths = newVisible.map { width(of: $0) }
             // Lines left with no word (a correction took them all) go; the
             // rest close up.
             let used = Set(lineOfNew.compactMap { $0 })
@@ -794,6 +872,7 @@ final class LiveCaptionBand {
                 if let c = current {
                     let filled = lineWidth[c, default: 0]
                     if dropped + j == breakBefore, filled > 0 { reason = "sentence" }
+                    else if breaks.contains(dropped + j), filled > 0 { reason = "pause" }
                     else if filled > 0, filled + w > maxLineWidth { reason = "full" }
                 } else {
                     reason = lines.isEmpty ? "first" : (dropped + j == breakBefore ? "sentence" : "full")
@@ -807,6 +886,7 @@ final class LiveCaptionBand {
                     line = l.id
                 }
                 lineOfNew[j] = line
+                if let at = lines.firstIndex(where: { $0.id == line }) { lines[at].lastWordAt = stamp }
                 lineWidth[line, default: 0] += w
             }
             if let b = breakBefore, b < dropped + newVisible.count, appended.contains(b - dropped) || b < dropped { breakBefore = nil }
@@ -841,7 +921,7 @@ final class LiveCaptionBand {
             }
             reveal = fronts
             // More than two lines: the top ones roll out.
-            while lines.count > 2 { lift() }
+            while lines.count > style.maxLines { lift() }
             // Every line heads for its slot; a line opened by this update is
             // placed there (its words are still invisible), centred, at rest.
             let rs = ranges()
@@ -849,7 +929,7 @@ final class LiveCaptionBand {
                 lines[i].slotTarget = CGFloat(i)
                 if opened.contains(lines[i].id) {
                     lines[i].slot = CGFloat(i)
-                    lines[i].anchor = centredAnchor(rs[i], current: bounds.width / 2)
+                    lines[i].anchor = centredAnchor(rs[i], current: area.width / 2)
                     lines[i].velocity = 0
                 }
                 // A jump of the goal made here (a correction) is eased; only
@@ -858,7 +938,7 @@ final class LiveCaptionBand {
                 lines[i].lastGoal = centredAnchor(rs[i], current: lines[i].anchor)
             }
             needsDisplay = true
-            split(atSpeakers: speakers)
+            split(at: speakers, reason: "speaker")
         }
 
         /// **A new voice starts a new line** (2026-10-14). Victor: *"break the
@@ -871,15 +951,15 @@ final class LiveCaptionBand {
         /// slot and anchor), and a third line lifts the top one as usual.
         /// Already split (the boundary is a line start) → nothing, so the same
         /// indices can come with every update.
-        private func split(atSpeakers speakers: [Int]) {
+        private func split(at starts: [Int], reason: String) {
             var opened = false
-            for b in speakers.sorted() {
+            for b in starts.sorted() {
                 let j = b - dropped
                 guard j > 0, j < lineOf.count, lineOf[j] == lineOf[j - 1],
                       let at = lines.firstIndex(where: { $0.id == lineOf[j] }) else { continue }
                 let old = lines[at]
                 lines.insert(Line(id: nextLineId, anchor: old.anchor, slot: old.slot,
-                                  slotTarget: old.slotTarget, reason: "speaker"), at: at + 1)
+                                  slotTarget: old.slotTarget, reason: reason, lastWordAt: old.lastWordAt), at: at + 1)
                 for k in j..<lineOf.count where lineOf[k] == old.id { lineOf[k] = nextLineId }
                 nextLineId += 1
                 opened = true
@@ -891,13 +971,24 @@ final class LiveCaptionBand {
                 if k == 0 || lineOf[k] != lineOf[k - 1] { x = 0 }
                 target.append(x); x += widths[k]
             }
-            while lines.count > 2 { lift() }
+            while lines.count > style.maxLines { lift() }
             let rs = ranges()
             for i in lines.indices {
                 lines[i].slotTarget = CGFloat(i)
                 lines[i].lastGoal = centredAnchor(rs[i], current: lines[i].anchor)
             }
             needsDisplay = true
+        }
+
+        /// A correction can make a line longer than the pill, which has no spare
+        /// width beside it as the band does: what hangs over goes to a line below.
+        private func wrapOverflow() {
+            let limit = area.width - 2 * LiveCaptionBand.backdropPad
+            while let k = ranges().lazy.compactMap({ r in
+                r.dropFirst().first { self.target[$0] + self.widths[$0] - self.spaceWidth > limit }
+            }).first {
+                split(at: [dropped + k], reason: "full")
+            }
         }
 
         /// **The top line rolls out** (2026-09-28): its words leave the
@@ -952,20 +1043,23 @@ final class LiveCaptionBand {
         /// **Words match on their stem, case-folded**: a commit that turns
         /// `world, how` into `world. How` has not changed a word, only the
         /// recogniser's punctuation and capitals — never a correction.
-        static func align(_ a: [String], _ b: [String]) -> [(Int, Int)] {
+        static func align(_ a: [String], _ b: [String], growing: Bool = false) -> [(Int, Int)] {
             guard !a.isEmpty, !b.isEmpty else { return [] }
             let sa = a.map { stem($0).lowercased() }, sb = b.map { stem($0).lowercased() }
             let w = b.count + 1
+            func same(_ i: Int, _ j: Int) -> Bool {
+                sa[i] == sb[j] || growing && i == sa.count - 1 && !sa[i].isEmpty && sb[j].hasPrefix(sa[i])
+            }
             var dp = [Int](repeating: 0, count: (a.count + 1) * w)
             for i in stride(from: a.count - 1, through: 0, by: -1) {
                 for j in stride(from: b.count - 1, through: 0, by: -1) {
-                    dp[i * w + j] = sa[i] == sb[j] ? dp[(i + 1) * w + j + 1] + 1 : max(dp[(i + 1) * w + j], dp[i * w + j + 1])
+                    dp[i * w + j] = same(i, j) ? dp[(i + 1) * w + j + 1] + 1 : max(dp[(i + 1) * w + j], dp[i * w + j + 1])
                 }
             }
             var out: [(Int, Int)] = []
             var i = 0, j = 0
             while i < a.count, j < b.count {
-                if sa[i] == sb[j] { out.append((i, j)); i += 1; j += 1 }
+                if same(i, j) { out.append((i, j)); i += 1; j += 1 }
                 else if dp[(i + 1) * w + j] >= dp[i * w + j + 1] { i += 1 } else { j += 1 }
             }
             return out
@@ -978,11 +1072,11 @@ final class LiveCaptionBand {
         }
 
         /// A word's advance, trailing space included.
-        private static func width(of word: String) -> CGFloat {
+        private func width(of word: String) -> CGFloat {
             NSAttributedString(string: word + " ", attributes: fillAttributes).size().width
         }
 
-        func advance(dt: CGFloat, now: CFTimeInterval, vMax: CGFloat, ease: CGFloat) {
+        func advance(dt: CGFloat, now: CFTimeInterval, vMax: CGFloat = LiveCaptionBand.vMax, ease: CGFloat = LiveCaptionBand.ease) {
             self.now = now
             // The lines' slots: rolling up, and out.
             let kg = 1 - exp(-dt / LiveCaptionBand.lineGlide)
@@ -997,9 +1091,13 @@ final class LiveCaptionBand {
             leaving.removeAll { $0.line.slot <= -0.995 || abs($0.line.slot - $0.line.slotTarget) < 0.002 && $0.line.slotTarget < 0 }
             // **Silence rolls the top line out after its read time**
             // (2026-09-28); the next one's time starts when it has moved up.
-            if let r = ranges().first {
+            if style.conversation {
+                let keep = hold == .all || now < holdUntil ? Int.max : hold == .last ? 1 : 0
+                if lines.count > keep, let r = ranges().first,
+                   now - lines[0].lastWordAt >= style.readTime(words: r.count) { lift() }
+            } else if let r = ranges().first {
                 let silent = now - max(lastWordsAt, lastLiftAt)
-                if silent >= LiveCaptionBand.readTime(words: r.count) { lift() }
+                if silent >= style.readTime(words: r.count) { lift() }
             }
             defer { updateBackdrop(dt: dt); needsDisplay = true }
             guard !lines.isEmpty, !widths.isEmpty else { return }
@@ -1085,7 +1183,7 @@ final class LiveCaptionBand {
         /// Each letter's x inside `word` (from its left edge), and one past the
         /// last: the typesetter's own caret offsets, so a word drawn whole and
         /// the same word's letters land on the same pixels, kerning included.
-        private static func glyphEdges(of word: String) -> [CGFloat] {
+        private func glyphEdges(of word: String) -> [CGFloat] {
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: word, attributes: fillAttributes))
             let ns = word as NSString
             var edges: [CGFloat] = []
@@ -1111,7 +1209,7 @@ final class LiveCaptionBand {
             guard alpha > 0.01, let ctx = NSGraphicsContext.current?.cgContext else { return }
             var columns: [(x0: CGFloat, x1: CGFloat, a: CGFloat)] = []
             if let glyphAlpha {
-                let edges = Self.glyphEdges(of: word)
+                let edges = glyphEdges(of: word)
                 guard edges.count > 1 else { return }
                 // The first and last columns reach out to cover the shadow and
                 // outline beyond the letters; anything the columns miss would
@@ -1130,9 +1228,9 @@ final class LiveCaptionBand {
             }
             let faded = alpha < 0.999 || !columns.isEmpty
             if faded { ctx.saveGState(); ctx.setAlpha(alpha); ctx.beginTransparencyLayer(auxiliaryInfo: nil) }
-            NSAttributedString(string: word, attributes: Self.shadowAttributes).draw(at: at)
-            NSAttributedString(string: word, attributes: Self.strokeAttributes).draw(at: at)
-            var attrs = Self.fillAttributes
+            NSAttributedString(string: word, attributes: shadowAttributes).draw(at: at)
+            NSAttributedString(string: word, attributes: strokeAttributes).draw(at: at)
+            var attrs = fillAttributes
             attrs[.foregroundColor] = fill
             NSAttributedString(string: word, attributes: attrs).draw(at: at)
             if !columns.isEmpty {
@@ -1140,7 +1238,7 @@ final class LiveCaptionBand {
                 ctx.setBlendMode(.destinationIn)
                 for c in columns {
                     ctx.setFillColor(NSColor.black.withAlphaComponent(c.a).cgColor)
-                    ctx.fill(CGRect(x: c.x0, y: bounds.minY, width: c.x1 - c.x0, height: bounds.height))
+                    ctx.fill(CGRect(x: c.x0, y: area.minY, width: c.x1 - c.x0, height: area.height))
                 }
                 ctx.restoreGState()
             }
@@ -1150,7 +1248,7 @@ final class LiveCaptionBand {
         /// The y a line in `slot` is drawn at (0 is the top slot; a negative
         /// slot is above the band, rolling out).
         private func y(forSlot slot: CGFloat) -> CGFloat {
-            bounds.height - LiveCaptionBand.padTop - Self.lineHeight - slot * LiveCaptionBand.linePitch
+            area.height - LiveCaptionBand.padTop - lineHeight - slot * linePitch
         }
 
         private(set) var drawMs: Double = 0
@@ -1158,8 +1256,12 @@ final class LiveCaptionBand {
             let began = CACurrentMediaTime()
             defer { drawMs += ((CACurrentMediaTime() - began) * 1000 - drawMs) * 0.1 }
             glyphAlphas = []
+            if let canvas, canvas.width > 0 {
+                let k = bounds.width / canvas.width
+                NSGraphicsContext.current?.cgContext.scaleBy(x: k, y: k)
+            }
             if backdropAlpha > 0.01, backdrop.width > 0 {
-                LiveCaptionBand.backdropColour.withAlphaComponent(LiveCaptionBand.backdropColour.alphaComponent * backdropAlpha).setFill()
+                style.backdropColour.withAlphaComponent(style.backdropColour.alphaComponent * backdropAlpha).setFill()
                 NSBezierPath(roundedRect: backdrop, xRadius: LiveCaptionBand.backdropRadius,
                              yRadius: LiveCaptionBand.backdropRadius).fill()
             }
@@ -1197,10 +1299,10 @@ final class LiveCaptionBand {
                     }
                     if alpha < 0.999 { if pass == 0 { fading.append((word, at, fill, alpha)) }; continue }
                     switch pass {
-                    case 0: NSAttributedString(string: word, attributes: Self.shadowAttributes).draw(at: at)
-                    case 1: NSAttributedString(string: word, attributes: Self.strokeAttributes).draw(at: at)
+                    case 0: NSAttributedString(string: word, attributes: shadowAttributes).draw(at: at)
+                    case 1: NSAttributedString(string: word, attributes: strokeAttributes).draw(at: at)
                     default:
-                        var attrs = Self.fillAttributes
+                        var attrs = fillAttributes
                         attrs[.foregroundColor] = fill
                         NSAttributedString(string: word, attributes: attrs).draw(at: at)
                     }

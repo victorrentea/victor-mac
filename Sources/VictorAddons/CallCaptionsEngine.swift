@@ -13,12 +13,17 @@ import Speech
 /// it, pt, ja, ko, zh, yue), no `ro`.
 ///
 /// Results come as **volatile** guesses that rewrite themselves, then a
-/// **final** one per stretch of speech; `onText` gets both, the finals already
-/// concatenated, so the view can draw the guess dimmer than the fact.
+/// **final** one per stretch of speech; `onText` gets both as one word list, with
+/// how many of them are final, so the view can draw the guess dimmer.
+///
+/// **Where someone stopped talking** comes from the audio, not from the words'
+/// times (2026-12-16): the transcriber folds a pause into the word beside it
+/// ("Yes," 3.06–4.50 for a word spoken at 4.2), so `SpeechPauses` measures the
+/// silence itself and `CallCaptionsText.breaks` finds the first word after it.
 @available(macOS 26.0, *)
 final class CallCaptionsEngine {
-    /// Main queue: (finalized text so far, the current volatile guess).
-    var onText: ((String, String) -> Void)?
+    /// Main queue: everything kept so far, finals then the current guess.
+    var onText: ((CallCaptionsText.Feed) -> Void)?
     /// Main queue: a failure that stops the engine.
     var onFailed: ((String) -> Void)?
 
@@ -32,8 +37,14 @@ final class CallCaptionsEngine {
     private var converter: AVAudioConverter?
     private var analyzerFormat: AVAudioFormat?
     /// Finals kept for display only; the head is cut once it grows past this.
-    private static let keepChars = 1200
-    private var finals = ""
+    private static let keepWords = 150
+    private var finals: [CallCaptionsText.Word] = []
+    /// Words cut off the head of `finals` so far.
+    private var base = 0
+    /// End of the last final, in seconds of audio fed.
+    private var finalsEnd = 0.0
+    private var pauses = SpeechPauses(sampleRate: CallAudioTap.sampleRate)
+    private var lastFedAt: TimeInterval = 0
 
     /// Loads (and if needed downloads) the model, then starts listening.
     /// Throws a message fit for the log.
@@ -42,7 +53,12 @@ final class CallCaptionsEngine {
             throw NSError(domain: "CallCaptions", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "on-device speech has no \(localeID)"])
         }
-        let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        let transcriber = {
+            let p = SpeechTranscriber.Preset.progressiveTranscription
+            return SpeechTranscriber(locale: locale, transcriptionOptions: p.transcriptionOptions,
+                                     reportingOptions: p.reportingOptions,
+                                     attributeOptions: p.attributeOptions.union([.audioTimeRange]))
+        }()
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             overlayInfo("CallCaptions: downloading the \(locale.identifier) speech model")
             try await request.downloadAndInstall()
@@ -61,14 +77,15 @@ final class CallCaptionsEngine {
             analyzerFormat = format
             converter = conv
             continuation = cont
-            finals = ""
+            finals = []; base = 0; finalsEnd = 0; lastFedAt = 0
+            pauses = SpeechPauses(sampleRate: CallAudioTap.sampleRate)
         }
         self.analyzer = analyzer
 
         resultsTask = Task { [weak self] in
             do {
                 for try await result in transcriber.results {
-                    self?.handle(text: String(result.text.characters), isFinal: result.isFinal)
+                    self?.handle(result)
                 }
             } catch {
                 let why = error.localizedDescription
@@ -117,19 +134,34 @@ final class CallCaptionsEngine {
         }
         guard error == nil, out.frameLength > 0 else { return }
         continuation.yield(AnalyzerInput(buffer: out))
+        // The tap delivers nothing between calls: that is a pause too, though the
+        // transcriber's clock (audio fed) does not see it.
+        let now = ProcessInfo.processInfo.systemUptime
+        if lastFedAt > 0, now - lastFedAt > SpeechPauses.minPause { pauses.gap() }
+        lastFedAt = now
+        pauses.feed(samples)
     }
 
-    private func handle(text: String, isFinal: Bool) {
-        lock.lock()
-        let volatile: String
-        if isFinal {
-            finals = CallCaptionsText.append(finals, text, keep: Self.keepChars)
-            volatile = ""
-        } else {
-            volatile = CallCaptionsText.hasWords(text) ? text : ""
+    private func handle(_ result: SpeechTranscriber.Result) {
+        let pieces = result.text.runs.map { run in
+            CallCaptionsText.Piece(text: String(result.text[run.range].characters),
+                                   start: run.audioTimeRange?.start.seconds ?? result.range.start.seconds,
+                                   end: run.audioTimeRange?.end.seconds ?? result.range.end.seconds)
         }
-        let snapshot = finals
+        lock.lock()
+        let words = CallCaptionsText.words(pieces, after: finalsEnd, pauses: pauses.found)
+        var volatile: [CallCaptionsText.Word] = []
+        if result.isFinal {
+            finals += words
+            finalsEnd = max(finalsEnd, words.last?.end ?? 0)
+            pauses.forget(before: finalsEnd - 1)
+            let extra = finals.count - Self.keepWords
+            if extra > 0 { finals.removeFirst(extra); base += extra }
+        } else {
+            volatile = words
+        }
+        let feed = CallCaptionsText.Feed(base: base, words: finals + volatile, committed: finals.count)
         lock.unlock()
-        DispatchQueue.main.async { [weak self] in self?.onText?(snapshot, volatile) }
+        DispatchQueue.main.async { [weak self] in self?.onText?(feed) }
     }
 }

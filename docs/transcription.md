@@ -167,32 +167,28 @@ Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the partici
   callCaptionsLocale en-GB` changes the English variant. The model downloaded itself in < 1 s the
   first time (`AssetInventory`). Measured with a 16 s `say` clip fed at real time: words on screen
   ~1–2 s after they were spoken, the text nearly verbatim ("second" came out "2nd").
-- **View: `CallCaptionsPill`**, flush with the **Retina's bottom edge, centred** (the screen that is
-  shared; the full frame, since the Dock is on the left and hides). It sat in the bottom-right corner
-  until 2026-12-16, right over the 👤 silhouette; Victor: *"pune-le centrate și cu 30% mai mari … nu
-  în dreptul camerei siluetei mele, ci pe centru"*. Small: two lines at 19.5 pt, 728 pt wide
-  (15 pt / 560 pt × 1.3, `CallCaptionsPill.scale`), centred text, **`sharingType = .none`, so the
-  share does not carry it**. Pointer on it: three lines at 39 pt, 80 % of the screen wide, growing
-  sideways and up around the same bottom centre (the pointer stays inside, no flapping),
-  **`sharingType = .readOnly`, so the share shows it**. Only the end of what was said is shown
-  (leading words dropped until it fits); the volatile guess is dimmer. Click-through; the hover is
-  polled at 20 Hz.
-- **Fade-out once read, twice over** (2026-12-16; it was a flat 12 s after the last word). Victor:
-  *"fade-out după ce probabil le-am citit — dublu timp cât mi-ar trebui să le citesc"*.
-  `CallCaptionsText.readUntil`: each new word queues 2 × 1/4 s (reading at ~240 words/min), the
-  queue never longer than reading what is still on screen (words pushed off the top need no
-  reading), 2 s at least; a 1 s fade. Hovered, it stays; off the pointer, 2 s more at least. What
-  faded is **not brought back** by the next sentence (`CallCaptionsText.unseen` drops the finals
-  that were on screen when it faded), so each appearance starts clean.
-- **Two traps found while building it.** A plain `setFrame` during the 0.15 s hover animation lost
-  to the animation when it landed (a two-line text in a one-line pill), so every frame change goes
-  through the animator. `NSAttributedString.draw(in:)` silently drops a last line that does not fit
-  whole, and two 15 pt lines measured a fraction over their box, so the text is drawn in a taller
-  rect and the view clips.
-- **Verified:** engine + pill end to end with a file (`/test/call-captions?file=`); the share rule
-  with `screencapture`, which honours `sharingType` as Zoom does (small invisible, big visible,
-  switched at runtime). **Not yet verified in a live Zoom/Teams call.**
-
+- **View: `CallCaptionsPill`**, third shape (2026-12-16), **Retina's bottom edge, centred** (the screen
+  that is shared; off the 👤 silhouette in the corner). Victor: *"put a break when they stop talking …
+  otherwise what they said a while ago stays on the screen for too long … the same spirit"* as Walkie's
+  captions. It was one paragraph re-wrapped on every word, big and shared on hover. Now:
+  - **Drawn by `LiveCaptionBand.TickerView`**, shared with 🎬 through `Style`; the pill's is
+    `conversation`: up to three lines rolling up, letters fading in, corrections swapped in.
+  - **Each line leaves after twice its own reading time** (0.5 s per word, 2 s at least) counted from
+    *its* last word, even while the talk goes on below. In 🎬 the clock is silence, so an old line
+    stays as long as anyone speaks.
+  - **What rolled out never comes back**, even when a late final rewrites it; a last word still growing
+    ("mod" → "module", how Apple's volatile results arrive) is the same word, not a correction.
+  - **Faint (25 %) and out of the share** → **pointer on it: solid**, still small and private, nothing
+    leaves while it is read (2 s more after) → **click: big**, the same lines scaled to 80 % of the
+    screen, **`sharingType = .readOnly`, so the share shows it** → click again: small. Big, the last
+    line stays up in silence, so there is something to click; small, it all goes.
+  - The panel takes the mouse only while the pointer is on the backdrop: a click there does not reach
+    the app underneath.
+- **A pause starts a new line** (`SpeechPauses`: 0.8 s under −46 dBFS, or the tap delivering nothing).
+  Measured on the audio because **the transcriber's word times hide pauses**: with 1.2 s of silence
+  before it, "Yes," came back as 3.06–4.50, touching the word before. A pause goes to the first word
+  ending after it (`CallCaptionsText.words`). Volatile results carry one range for all their words, so a
+  pause inside one is placed only when the final arrives, and the line is split then.
 ## 🎙️ "Ce tocmai am spus" picker (menu row)
 
 - **🎙️ "Ce tocmai am spus" picker — a menu row, no shortcut since 2026-09-17** (**🎙️ Distil the last 60 s of speech → 📋**, directly above 🔬 Fact-check, because the pair is the same question: act on what was just *said* in the room). It owned **⌘⌃V** until then and lost it to the clipboard→notes append, which is reached for a dozen times a day in any app where this one only means something while Whisper is running — Victor's call. The row carries no key equivalent, because the feature genuinely has none now. — **the last 60 seconds of transcript, distilled into five things worth pasting**; click one (or press its digit) and it goes to the clipboard, which the bottom-left pill then quotes back. Replaced the *Emotional 🥹 Paste* that used to own this key (capture the clipboard on ⌘V, re-clean it on ⌘⌃V via Haiku): both answer "give me a tidy version of that", but the old one could only act on text already written down somewhere, and what gets lost mid-workshop is the sentence just *said out loud*.

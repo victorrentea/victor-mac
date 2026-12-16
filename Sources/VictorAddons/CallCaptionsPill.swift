@@ -1,69 +1,71 @@
 import AppKit
 
-/// 💬 The participants' words at the **bottom centre** of a screen: **small
-/// and for Victor alone, big and shared while the pointer rests on it**
-/// (2026-12-11). Victor: *"in small, decent font I can read. But then when I
-/// hover it, it should go bigger for everyone to see"*, then *"să stea în colț,
-/// dreapta jos … ideal să n-apară în share-ul de Zoom sau Teams decât dacă le
-/// fac mari"*. On 2026-12-16: *"pune-le centrate și cu 30% mai mari … și nu în
-/// dreptul camerei siluetei mele, ci pe centru"* — the 👤 silhouette sits in the
-/// bottom-right corner, so the pill moved to the bottom centre, everything ×1.3.
+/// 💬 The participants' words at the **bottom centre** of a screen: faint until
+/// the pointer is on them, big and shared only after a click.
 ///
-/// - Two lines at 19.5 pt, 728 pt wide, flush with the bottom edge, centred;
-///   under the pointer, three lines at 39 pt, 80 % of the screen wide. It grows
-///   **sideways and up around the same bottom centre**, so the pointer that made
-///   it grow is still inside it and it cannot flap. The text is centred too.
-/// - **Small = out of the share, big = in it**: `sharingType` `.none` while
-///   small, `.readOnly` while big. Zoom honours `.none` (checked for 👤
-///   `FaceShadow` against Zoom's own composite, 2026-12-10).
-/// - Clicks go through (`ignoresMouseEvents`); the hover is read by polling
-///   the pointer, as `LiveCaptionBand` does.
-/// - Only the *end* of what was said is shown: leading words are dropped until
-///   the text fits. The volatile guess is drawn dimmer than the finals.
-/// - **Fades out once read twice over** (`CallCaptionsText.readUntil`: 2 × the
-///   reading time at 4 words/s of what came in, capped by what is on screen,
-///   2 s at least), unless the pointer is on it. What faded is not brought back
-///   by the next sentence (`CallCaptionsText.unseen`).
+/// Third shape (2026-12-16). Victor: *"put a break when they stop talking … hit
+/// enter, a new line. Otherwise what they said a while ago stays on the screen for
+/// too long … the same spirit [as Walkie Talkie's captions] … the lines line up
+/// above and they vanish at some point"*, and *"the text would be showing very very
+/// transparent on the bottom. If I hover my mouse, it becomes visible, and if I
+/// click it, it scales up to take the bottom of the screen, so everyone then sees
+/// it. Only when I click it, the others get to see the live subtitles. If I click
+/// it again, it goes back small."* (Before: one re-wrapped paragraph that grew, and
+/// was shared, on hover.)
+///
+/// - **The drawing is `LiveCaptionBand.TickerView`**, its `conversation` style:
+///   up to three lines rolling up, letters fading in, corrections swapped in. A
+///   pause (`SpeechPauses`) starts a line; each line leaves `readTime` after its
+///   own last word, even while the talk goes on below it.
+/// - **Small**: `faint` opacity, out of the share (`sharingType` `.none`; Zoom
+///   honours it, checked for 👤 `FaceShadow` on 2026-12-10). Pointer on it: solid,
+///   still small, still private, and nothing leaves while it is being read.
+/// - **Big** (a click): the same lines scaled to 80 % of the screen's width, in the
+///   share (`.readOnly`). The last line stays up in silence, so there is always
+///   something to click to make it small again.
+/// - The panel takes clicks only while the pointer is on the text's backdrop;
+///   everywhere else they go through.
 final class CallCaptionsPill {
-    struct Look {
-        let font: NSFont
-        let maxLines: Int
-        let padX: CGFloat
-        let padY: CGFloat
-        let backdrop: CGFloat
-    }
-    /// "cu 30% mai mari" (2026-12-16): font, padding and the small width alike,
-    /// so the small one still holds the same words per line.
-    static let scale: CGFloat = 1.3
-    static let small = Look(font: .systemFont(ofSize: 15 * scale, weight: .semibold), maxLines: 2,
-                            padX: (12 * scale).rounded(), padY: (7 * scale).rounded(), backdrop: 0.55)
-    static let big = Look(font: .systemFont(ofSize: 30 * scale, weight: .semibold), maxLines: 3,
-                          padX: (22 * scale).rounded(), padY: (12 * scale).rounded(), backdrop: 0.72)
-    static let smallWidth: CGFloat = 560 * scale
-    static let fadeDuration: TimeInterval = 1.0
+    static let style: LiveCaptionBand.Style = {
+        var s = LiveCaptionBand.Style()
+        s.fontSize = 19.5
+        // Room for a correction to lengthen a line before it has to wrap.
+        s.maxLineShare = 0.88
+        s.maxLines = 3
+        s.backdropColour = NSColor(calibratedWhite: 0.08, alpha: 0.65)
+        // Twice the time to read it at 4 words a second (Victor, 2026-12-16).
+        s.readMin = 2
+        s.readPerWord = 0.5
+        s.conversation = true
+        return s
+    }()
+    static let canvas = NSSize(width: 728, height: style.height.rounded(.up))
+    static let bigShare: CGFloat = 0.8
+    static let faint: CGFloat = 0.25
+    /// Lines stay this long after the pointer leaves them.
+    static let afterHover: CFTimeInterval = 2
+    /// Time constants of the opacity and of the growing.
+    private static let fade: CGFloat = 0.08
+    private static let grow: CGFloat = 0.07
 
     private let panel: NSPanel
-    private let view = PillView()
+    private let view = LiveCaptionBand.TickerView(style: CallCaptionsPill.style)
+    /// A `CADisplayLink` (macOS 14; the words need 26 anyway).
+    private var link: Any?
+    private var lastTick: CFTimeInterval = 0
     private(set) var screen: NSScreen?
-    private var finals = ""
-    private var volatile = ""
-    /// The engine's finals when the pill last faded: already read, not shown again.
-    private var seenFinals = ""
-    /// Words on screen at the last update, to tell how many are new.
-    private var lastTotalWords = 0
-    /// Fade once the clock passes this (`CallCaptionsText.readUntil`).
-    private var readUntil: TimeInterval = 0
+    private var base = 0
+    private var scale: CGFloat = 1
     private(set) var hovered = false
+    private(set) var isBig = false
     /// `/test/call-captions?hover=1|0` stands in for the pointer; nil = the real one.
-    var testHover: Bool? { didSet { pollHover() } }
+    var testHover: Bool?
     /// `/test/call-captions?capturable=1`: let `screencapture` see the small one too
     /// (only ever with `screen=ext`).
     var testCapturable = false { didSet { applySharing() } }
-    private var timer: Timer?
-    private(set) var isShown = false
 
     init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.smallWidth, height: 40),
+        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.canvas),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -76,194 +78,118 @@ final class CallCaptionsPill {
         panel.contentView = view
         panel.alphaValue = 0
         panel.sharingType = .none
+        view.canvas = Self.canvas
+        view.onClick = { [weak self] in
+            guard let self else { return }
+            self.setBig(!self.isBig)
+        }
     }
 
-    /// Small: nobody in the call sees it. Big: it is what the room should read.
-    private func applySharing() {
-        panel.sharingType = hovered || testCapturable ? .readOnly : .none
-    }
+    // MARK: - State
+
+    var isShown: Bool { link != nil }
     var isShared: Bool { panel.sharingType != .none }
+    var frame: NSRect { backdropOnScreen ?? panel.frame }
+    var lines: [String] { view.lineTexts }
+    var opacity: CGFloat { panel.alphaValue }
+    var fontSize: CGFloat { Self.style.fontSize * scale }
 
-    func attach(to screen: NSScreen) {
-        self.screen = screen
-        if isShown { layout(animated: false) }
+    private func applySharing() {
+        panel.sharingType = isBig || testCapturable ? .readOnly : .none
     }
+
+    func attach(to screen: NSScreen) { self.screen = screen }
 
     func detach() {
-        timer?.invalidate(); timer = nil
-        finals = ""; volatile = ""; seenFinals = ""; lastTotalWords = 0
-        hide()
+        stop()
+        view.reset()
+        base = 0
+        setBig(false)
     }
 
-    func setText(finals rawFinals: String, volatile: String) {
-        // The engine restarted (finals shorter than what was seen): nothing is "seen".
-        if rawFinals.count < seenFinals.count { seenFinals = "" }
-        let finals = CallCaptionsText.unseen(rawFinals, after: seenFinals)
-        let changed = finals != self.finals || volatile != self.volatile
-        self.finals = finals
-        self.volatile = volatile
-        self.rawFinals = rawFinals
-        guard changed, CallCaptionsText.hasWords(finals) || CallCaptionsText.hasWords(volatile) else { return }
-        let total = CallCaptionsText.wordCount(finals) + CallCaptionsText.wordCount(volatile)
-        let newWords = max(0, total - lastTotalWords)
-        lastTotalWords = total
-        show()
-        layout(animated: false)
-        readUntil = CallCaptionsText.readUntil(previous: readUntil, now: Self.now(),
-                                               newWords: newWords, shownWords: CallCaptionsText.wordCount(shownText))
+    func setBig(_ big: Bool) {
+        isBig = big
+        // Made small: out of the share at once, before it has shrunk.
+        applySharing()
     }
-    private var rawFinals = ""
-    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    var frame: NSRect { panel.frame }
-    var shownText: String { view.text?.string ?? "" }
-    var fontSize: CGFloat { (hovered ? Self.big : Self.small).font.pointSize }
+    func show(_ feed: CallCaptionsText.Feed) {
+        // The engine (or a test) started over.
+        if feed.base < base { view.reset(); base = 0 }
+        view.dropHead(feed.base - base)
+        base = feed.base
+        // Laid out on the canvas, so the order of this and `start` does not matter.
+        view.setWords(feed.words.map(\.text), committed: feed.committed,
+                      breaks: feed.words.indices.filter { feed.words[$0].afterPause })
+        if view.hasLines { start() }
+    }
 
-    // MARK: - Show / hide
+    // MARK: - The clock
 
-    private func show() {
-        if timer == nil {
-            let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.tick() }
-            RunLoop.main.add(t, forMode: .common)
-            timer = t
-        }
-        guard !isShown else { return }
-        isShown = true
-        layout(animated: false)
+    private func start() {
+        guard #available(macOS 14, *), link == nil, screen != nil else { return }
+        scale = targetScale
+        place()
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.2
-            panel.animator().alphaValue = 1
-        }
+        lastTick = 0
+        let link = view.displayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
-    private func hide() {
-        guard isShown else { return }
-        isShown = false
+    private func stop() {
+        if #available(macOS 14, *) { (link as? CADisplayLink)?.invalidate() }
+        link = nil
         hovered = false
-        // Read: the next sentence starts on a clean pill.
-        seenFinals = rawFinals
-        finals = ""; volatile = ""; lastTotalWords = 0
-        applySharing()
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = Self.fadeDuration
-            panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, !self.isShown else { return }
-            self.panel.orderOut(nil)
-        })
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0
+        panel.orderOut(nil)
     }
 
-    private func tick() {
-        guard isShown else { return }
-        pollHover()
-        if !hovered, Self.now() > readUntil { hide() }
+    @objc private func tick() {
+        let now = CACurrentMediaTime()
+        defer { lastTick = now }
+        guard lastTick > 0 else { return }
+        let dt = CGFloat(min(now - lastTick, 1.0 / 20))
+        let wasHovered = hovered
+        hovered = testHover ?? (backdropOnScreen?.contains(NSEvent.mouseLocation) ?? false)
+        if wasHovered, !hovered { view.holdUntil = now + Self.afterHover }
+        if panel.ignoresMouseEvents == hovered { panel.ignoresMouseEvents = !hovered }
+        view.hold = hovered ? .all : isBig ? .last : .none
+        view.advance(dt: dt, now: now)
+        guard !view.isBlank else { return stop() }
+
+        let opacity: CGFloat = isBig || hovered ? 1 : Self.faint
+        panel.alphaValue = ease(panel.alphaValue, to: opacity, dt: dt, tau: Self.fade, snap: 0.01)
+        scale = ease(scale, to: targetScale, dt: dt, tau: Self.grow, snap: 0.002)
+        place()
     }
 
-    private func pollHover() {
-        guard isShown else { return }
-        let now: Bool
-        if let testHover {
-            now = testHover
-        } else {
-            // A little slack on the way out, so the edge cannot flap.
-            let zone = hovered ? panel.frame.insetBy(dx: -8, dy: -8) : panel.frame
-            now = zone.contains(NSEvent.mouseLocation)
-        }
-        guard now != hovered else { return }
-        hovered = now
-        // Off the pointer: a moment to finish the line before it fades.
-        if !hovered { readUntil = max(readUntil, Self.now() + CallCaptionsText.minHold) }
-        applySharing()
-        layout(animated: true)
+    private func ease(_ x: CGFloat, to goal: CGFloat, dt: CGFloat, tau: CGFloat, snap: CGFloat) -> CGFloat {
+        let next = x + (goal - x) * (1 - exp(-dt / tau))
+        return abs(goal - next) < snap ? goal : next
     }
 
-    // MARK: - Layout
-
-    private func layout(animated: Bool) {
-        guard let screen else { return }
-        let look = hovered ? Self.big : Self.small
-        // The full frame, like the bottom-left pills: the Dock is on the left and hides.
-        let sf = screen.frame
-        let width = hovered ? (sf.width * 0.8).rounded() : min(Self.smallWidth, sf.width - 32)
-        let textWidth = width - 2 * look.padX
-        let text = fitted(look: look, width: textWidth)
-        let textHeight = ceil(text.boundingRect(with: NSSize(width: textWidth, height: 10_000),
-                                                options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
-        let lineHeight = ceil(look.font.ascender - look.font.descender + look.font.leading)
-        let height = max(textHeight, lineHeight) + 2 * look.padY
-        let frame = NSRect(x: (sf.midX - width / 2).rounded(), y: sf.minY, width: width, height: height)
-        view.text = text
-        view.look = look
-        // Always through the animator, even when not animated: a plain setFrame
-        // during the 0.15 s hover animation was overridden when that animation
-        // landed (seen 2026-12-11: a 2-line text in a 1-line pill). A new animator
-        // call replaces the one in flight, so the last frame asked for wins.
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = animated ? 0.15 : 0
-            panel.animator().setFrame(frame, display: true)
-        }
-        view.needsDisplay = true
+    private var targetScale: CGFloat {
+        guard isBig, let screen else { return 1 }
+        return screen.frame.width * Self.bigShare / Self.canvas.width
     }
 
-    /// The end of the text that fits in `look.maxLines` lines of `width`.
-    private func fitted(look: Look, width: CGFloat) -> NSAttributedString {
-        let finalWords = finals.split(separator: " ").map(String.init)
-        let volatileWords = volatile.split(separator: " ").map(String.init)
-        let total = finalWords.count + volatileWords.count
-        let lineHeight = look.font.ascender - look.font.descender + look.font.leading
-        let maxHeight = lineHeight * CGFloat(look.maxLines) + 1
-        let build: (Int) -> NSAttributedString = { drop in
-            let out = NSMutableAttributedString()
-            let para = NSMutableParagraphStyle()
-            para.alignment = .center
-            para.lineBreakMode = .byWordWrapping
-            let f = finalWords.dropFirst(min(drop, finalWords.count)).joined(separator: " ")
-            let v = volatileWords.dropFirst(max(0, drop - finalWords.count)).joined(separator: " ")
-            out.append(NSAttributedString(string: f, attributes: [
-                .font: look.font, .foregroundColor: NSColor.white, .paragraphStyle: para]))
-            if !v.isEmpty {
-                out.append(NSAttributedString(string: (f.isEmpty ? "" : " ") + v, attributes: [
-                    .font: look.font, .foregroundColor: NSColor.white.withAlphaComponent(0.6),
-                    .paragraphStyle: para]))
-            }
-            return out
-        }
-        let drop = CallCaptionsText.wordsToDrop(total: total) { drop in
-            build(drop).boundingRect(with: NSSize(width: width, height: 10_000),
-                                     options: [.usesLineFragmentOrigin, .usesFontLeading]).height <= maxHeight
-        }
-        return build(drop)
+    /// Centred, the backdrop's bottom just above the screen's bottom edge, so the
+    /// block grows upward. The full frame: the Dock is on the left and hides.
+    private func place() {
+        guard let sf = screen?.frame else { return }
+        let w = Self.canvas.width * scale, h = Self.canvas.height * scale
+        let y = sf.minY + (LiveCaptionBand.edgeGap - view.backdrop.minY) * scale
+        let frame = NSRect(x: (sf.midX - w / 2).rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
+        if frame != panel.frame { panel.setFrame(frame, display: false) }
     }
 
-    private final class PillView: NSView {
-        var text: NSAttributedString?
-        var look: Look = CallCaptionsPill.small
-        override var isFlipped: Bool { true }
-
-        override func draw(_ dirtyRect: NSRect) {
-            // Flush with the bottom edge: only the two top corners are rounded (flipped view).
-            let r = min(14, bounds.height / 2)
-            let b = bounds
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: b.maxX, y: b.maxY))
-            path.line(to: NSPoint(x: b.maxX, y: b.minY + r))
-            path.appendArc(withCenter: NSPoint(x: b.maxX - r, y: b.minY + r), radius: r,
-                           startAngle: 0, endAngle: 270, clockwise: true)
-            path.line(to: NSPoint(x: b.minX + r, y: b.minY))
-            path.appendArc(withCenter: NSPoint(x: b.minX + r, y: b.minY + r), radius: r,
-                           startAngle: 270, endAngle: 180, clockwise: true)
-            path.line(to: NSPoint(x: b.minX, y: b.maxY))
-            path.close()
-            NSColor.black.withAlphaComponent(look.backdrop).setFill()
-            path.fill()
-            guard let text else { return }
-            // `draw(in:)` silently drops a last line that does not fit whole, and
-            // two lines measured 36 pt ran a fraction over a 36 pt box (seen
-            // 2026-12-11): give the text room below; the view clips anyway.
-            var rect = bounds.insetBy(dx: look.padX, dy: look.padY)
-            rect.size.height += look.padY + 20
-            text.draw(in: rect)
-        }
+    private var backdropOnScreen: NSRect? {
+        guard isShown, view.hasLines, view.backdrop.width > 0 else { return nil }
+        let b = view.backdrop, o = panel.frame.origin
+        return NSRect(x: o.x + b.minX * scale, y: o.y + b.minY * scale, width: b.width * scale, height: b.height * scale)
     }
 }
