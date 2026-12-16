@@ -542,12 +542,16 @@ final class ModeBadge: NSView {
     /// Where the icon came from (the report and the log say which).
     let iconSource: String
 
-    static let size = NSSize(width: 72, height: 30)
+    static let height: CGFloat = 30
+    static let pad: CGFloat = 8
+    static let keyFont = NSFont.systemFont(ofSize: 15, weight: .medium)
 
     init(category: SearchMode.Category) {
         self.category = category
         (icon, iconSource, iconIsSymbol) = Self.icon(for: category)
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        // As wide as icon + key with the same pad on both ends — no dead space after the key.
+        let keyWidth = ceil(NSAttributedString(string: "⌘\(category.digit)", attributes: [.font: Self.keyFont]).size().width)
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.pad + 20 + 6 + keyWidth + Self.pad, height: Self.height))
         toolTip = "Search \(category.title) (⌘\(category.digit))"
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -603,7 +607,7 @@ final class ModeBadge: NSView {
         ctx.setFillColor((lit ? accent : plate.withAlphaComponent(hovering ? 0.12 : 0)).cgColor)
         ctx.fillPath()
         let side: CGFloat = 20
-        let iconRect = NSRect(x: 10, y: (bounds.height - side) / 2, width: side, height: side)
+        let iconRect = NSRect(x: Self.pad, y: (bounds.height - side) / 2, width: side, height: side)
         if let icon {
             var image = icon
             if iconIsSymbol {
@@ -618,7 +622,7 @@ final class ModeBadge: NSView {
                        hints: [.interpolation: NSImageInterpolation.high])
         }
         let key = NSAttributedString(string: "⌘\(category.digit)", attributes: [
-            .font: NSFont.systemFont(ofSize: 15, weight: .medium),
+            .font: Self.keyFont,
             .foregroundColor: lit ? NSColor.white : SpotlightLook.secondary(dark)])
         key.draw(at: NSPoint(x: iconRect.maxX + 6, y: (bounds.height - key.size().height) / 2))
     }
@@ -811,14 +815,15 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         topIcon.isHidden = true
         header.addSubview(topIcon)
         // Gmail ⌘1, VS Code ⌘2 — always there, left of the top hit's icon slot.
-        // Flush with the field's right inset; the top hit's icon, when there is one, sits just left of them.
-        var right = SearchLayout.width - SearchLayout.contentInset
+        // A little into the field's right inset (the lit pill's own pad keeps the key off the
+        // rim); the top hit's icon, when there is one, sits just left of them.
+        var right = SearchLayout.width - SearchLayout.contentInset + 8
         for category in SearchMode.badges.reversed() {
             let badge = ModeBadge(category: category)
             badge.onClick = { [weak self] in _ = self?.pressed(digit: category.digit) }
             badge.frame.origin = NSPoint(x: right - badge.frame.width, y: (SearchLayout.fieldHeight - badge.frame.height) / 2)
             badge.autoresizingMask = [.minXMargin]
-            right = badge.frame.minX - 6
+            right = badge.frame.minX
             header.addSubview(badge)
             badges.insert(badge, at: 0)
         }
