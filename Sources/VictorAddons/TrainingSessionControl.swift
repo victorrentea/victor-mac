@@ -280,39 +280,8 @@ final class TrainingSessionControl {
     }
 }
 
-/// The two dialogs. Both are asked for by a click in the menu, so they may take the focus.
+/// What only a dialog can say. Asked for by a click in the menu, so they may take the focus.
 enum TrainingSessionDialogs {
-    /// Date + name, as on the host's landing page. nil = cancelled.
-    static func askNewSession() -> String? {
-        let alert = NSAlert()
-        alert.messageText = "Start a new workshop"
-        let start = alert.addButton(withTitle: "Start")
-        alert.addButton(withTitle: "Cancel")
-
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 24))
-        let date = NSTextField(string: TrainingSessionControl.today())
-        date.frame = NSRect(x: 0, y: 0, width: 105, height: 24)
-        let topic = NSTextField(string: "")
-        topic.frame = NSRect(x: 113, y: 0, width: 217, height: 24)
-        topic.placeholderString = "Workshop name@company"
-        date.nextKeyView = topic
-        topic.nextKeyView = date
-        box.addSubview(date)
-        box.addSubview(topic)
-        alert.accessoryView = box
-        alert.window.initialFirstResponder = topic
-
-        start.isEnabled = false
-        let observer = NotificationCenter.default.addObserver(
-            forName: NSControl.textDidChangeNotification, object: topic, queue: nil) { _ in
-            start.isEnabled = TrainingSessionControl.sessionName(date: "", topic: topic.stringValue) != nil
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return TrainingSessionControl.sessionName(date: date.stringValue, topic: topic.stringValue)
-    }
-
     /// Stopping deletes what the room answered, with no way back.
     static func confirmStop(answered: Int) -> Bool {
         guard answered > 0 else { return true }

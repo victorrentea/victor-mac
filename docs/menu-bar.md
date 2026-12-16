@@ -29,7 +29,9 @@ and re-attached on every open. **The two 🔬 Fact-check rows are gone since 202
 - **🎓 The host page's gestures are rows here since 2026-12-16** (`TrainingSessionControl`). Victor
   opened `127.0.0.1:1234/host` only to start/resume a session and to run the AI survey, so both
   moved here, as the same REST calls the page makes; the daemon did not change.
-  - **`🟡 Start / Resume session ▸`**: `▶️ Start new workshop…` (a date + name dialog), then the
+  - **`🟡 Start / Resume session ▸`**: a row typed **in the menu itself** — date,
+    name, Start (`NewSessionRow`, an `NSMenuItem.view`; the name takes the keyboard as the submenu opens,
+    Return starts; it replaced a dialog the same day) — then the
     folders to resume: the one whose date prefix covers today on top (`· TODAY`), the 10 newest, the
     rest under *Older*; last, `🌐 Host page ↗` for what stayed only there (talks, quizzes, debates).
     The row reads `⏳ Starting …` until `session_started` comes: Google Drive can take 15 s. The

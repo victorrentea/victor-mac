@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 16, 08:57"
+    static let BUILD_TIME = "Dec 16, 09:06"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -32,7 +32,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     private var breakSubmenu: NSMenu!
     private weak var breakSubmenuHolder: NSMenuItem?
     /// Set by `openBreakMenu`, consumed by the next `menuWillOpen`.
-    private var unfoldBreakOnOpen = false
+    private var unfoldOnOpen: NSMenuItem?
     private var isMenuOpen = false
     /// When the ☕️ Break submenu last unfolded — `/test/state` reports it, so
     /// `openBreakMenu` can be checked without looking at the screen.
@@ -60,6 +60,17 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// 🎓 What the host page was opened for (`TrainingSessionControl`).
     let training = TrainingSessionControl.shared
     private let sessionSubmenu = NSMenu()
+    /// One row for good: rebuilding the submenu must not lose what was typed.
+    private lazy var newSessionRow: NewSessionRow = {
+        let row = NewSessionRow()
+        row.onStart = { [weak self] in self?.startNewSession($0) }
+        return row
+    }()
+    private lazy var newSessionItem: NSMenuItem = {
+        let item = NSMenuItem(title: "Start new workshop", action: nil, keyEquivalent: "")
+        item.view = newSessionRow
+        return item
+    }()
     private var surveyStartItem: NSMenuItem!
     private var surveyResultsItem: NSMenuItem!
     private var surveyStopItem: NSMenuItem!
@@ -808,9 +819,13 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// and the watch's auto-close (2026-10-29, *"nu dispare timerul … nici gong,
     /// nimica"*). From a run-loop block the tracking loop drains the queue.
     func openBreakMenu(closeAfter seconds: TimeInterval = breakMenuTimeout) {
+        openMenu(unfolding: breakItem, closeAfter: seconds)
+    }
+
+    private func openMenu(unfolding item: NSMenuItem?, closeAfter seconds: TimeInterval) {
         RunLoop.main.perform(inModes: [.default]) { [weak self] in
             guard let self, !self.isMenuOpen else { return }   // a click would CLOSE an open menu
-            self.unfoldBreakOnOpen = true
+            self.unfoldOnOpen = item
             let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in
                 self?.menu.cancelTracking()
             }
@@ -821,14 +836,14 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     }
     static let breakMenuTimeout: TimeInterval = 60
 
-    /// Highlight ☕️ Break and press → on it, the way the keyboard opens a
+    /// Highlight a row (☕️ Break) and press → on it, the way the keyboard opens a
     /// submenu. `highlightItem:` is private NSMenu API (there is no public
     /// setter); the arrow is an `NSEvent` posted to this app's own queue, not a
     /// `CGEvent`, so it never reaches the HID tap `SyntheticInputWatch` listens on.
-    private func unfoldBreakSubmenu() {
+    private func unfold(_ item: NSMenuItem) {
         let highlight = NSSelectorFromString("highlightItem:")
-        guard menu.responds(to: highlight), let breakItem else { return }
-        menu.perform(highlight, with: breakItem)
+        guard menu.responds(to: highlight) else { return }
+        menu.perform(highlight, with: item)
         let arrow = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero,
                                            modifierFlags: [.numericPad, .function],
@@ -854,10 +869,10 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         if menu === breakSubmenu { breakSubmenuOpenedAt = Date(); return }
         guard menu === self.menu else { return }
         isMenuOpen = true
-        if unfoldBreakOnOpen {
-            unfoldBreakOnOpen = false
+        if let item = unfoldOnOpen {
+            unfoldOnOpen = nil
             // After the menu is up and tracking, not inside willOpen.
-            let t = Timer(timeInterval: 0.05, repeats: false) { [weak self] _ in self?.unfoldBreakSubmenu() }
+            let t = Timer(timeInterval: 0.05, repeats: false) { [weak self] _ in self?.unfold(item) }
             RunLoop.main.add(t, forMode: .common)
         }
         onMenuOpened?()
@@ -1184,12 +1199,12 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         NSWorkspace.shared.open(Self.hostLandingURL)
     }
 
-    // The dialogs run straight from the menu action, never inside `DispatchQueue.main.async`:
-    // a modal loop started from a main-queue block stalls that queue, and with it the whole
-    // app (55123 included), for as long as the dialog stays up.
-    @objc private func newSessionAction() {
-        guard let name = TrainingSessionDialogs.askNewSession() else { return }
-        training.create(name: name) { TrainingSessionDialogs.show($0, title: "“\(name)” did not start") }
+    private func startNewSession(_ name: String) {
+        menu.cancelTracking()
+        training.create(name: name) { [weak self] failure in
+            if failure == nil { self?.newSessionRow.reset() }
+            TrainingSessionDialogs.show(failure, title: "“\(name)” did not start")
+        }
     }
 
     @objc private func resumeSessionAction(_ sender: NSMenuItem) {
@@ -1207,6 +1222,9 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         }
     }
 
+    // The dialogs run straight from the menu action, never inside `DispatchQueue.main.async`:
+    // a modal loop started from a main-queue block stalls that queue, and with it the whole
+    // app (55123 included), for as long as the dialog stays up.
     @objc private func stopSurveyAction() {
         guard TrainingSessionDialogs.confirmStop(answered: training.survey?.answered ?? 0) else { return }
         training.stopSurvey { TrainingSessionDialogs.show($0, title: "The AI survey did not stop") }
@@ -1221,9 +1239,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         case "survey-start": training.startSurvey(then: log)
         case "survey-show": training.setResultsShown(q["on"] != "0", then: log)
         case "survey-stop": training.stopSurvey(then: log)
-        case "dialog":   // the new-workshop dialog for a screenshot, cancelled after 3 s
-            RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.newSessionAction() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if NSApp.modalWindow != nil { NSApp.abortModal() } }
+        case "unfold":   // the menu with Start / Resume open, for `close` seconds
+            openMenu(unfolding: wsStatusItem, closeAfter: q["close"].flatMap(Double.init) ?? 4)
         case "create": q["name"].map { training.create(name: $0, then: log) }
         case "resume": q["folder"].map { training.resume(folder: $0, then: log) }
         default: break
@@ -1235,6 +1252,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             "rows": titles([wsStatusItem, surveyStartItem, surveyResultsItem, surveyStopItem]),
             "session": titles(wsStatusItem.submenu?.items ?? []),
             "daemon": TrainingSessionControl.base,
+            "typed": [newSessionRow.date.stringValue, newSessionRow.topic.stringValue],
         ]
         let data = (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
         return String(decoding: data, as: UTF8.self)
@@ -1258,7 +1276,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             row((f.isTalk ? "🎙️ " : "👨‍🏫 ") + f.name + (today ? "  · TODAY" : ""),
                 #selector(resumeSessionAction(_:)), to: menu, folder: f.name)
         }
-        row("▶️ Start new workshop…", #selector(newSessionAction), to: sessionSubmenu)
+        sessionSubmenu.addItem(newSessionItem)
         let list = TrainingSessionControl.resumeList(training.folders, day: TrainingSessionControl.today())
         if !training.folders.isEmpty {
             sessionSubmenu.addItem(.separator())
