@@ -1,6 +1,6 @@
 import AppKit
 
-/// 💬 The participants' words at the **bottom centre** of a screen: faint until
+/// 💬 The participants' words at the **bottom of a screen, left of the camera**: faint until
 /// the pointer is on them, big and shared only after a click.
 ///
 /// Third shape (2026-12-16). Victor: *"put a break when they stop talking … hit
@@ -14,15 +14,19 @@ import AppKit
 /// was shared, on hover.)
 ///
 /// - **The drawing is `LiveCaptionBand.TickerView`**, its `conversation` style:
-///   up to three lines rolling up, letters fading in, corrections swapped in. A
+///   up to two lines rolling up, letters fading in, corrections swapped in. A
 ///   pause (`SpeechPauses`) starts a line; each line leaves `readTime` after its
 ///   own last word, even while the talk goes on below it.
 /// - **Small**: `faint` opacity, out of the share (`sharingType` `.none`; Zoom
 ///   honours it, checked for 👤 `FaceShadow` on 2026-12-10). Pointer on it: solid,
 ///   still small, still private, and nothing leaves while it is being read.
-/// - **Big** (a click): the same lines scaled to 80 % of the screen's width, in the
+/// - **Big** (a click): the same lines scaled up on solid black, in the
 ///   share (`.readOnly`). The last line stays up in silence, so there is always
 ///   something to click to make it small again.
+/// - **Where** (same day, boxes Victor drew on the Retina): `smallSpot` ends where
+///   👤 his camera begins (measured: 1170 pt of 1728), *"să nu cumva să intri în
+///   zona în care e camera"*; `bigSpot` is further left and off the bottom edge.
+/// - **Over every overlay**, Victor Effects' included (`level`).
 /// - The panel takes clicks only while the pointer is on the text's backdrop;
 ///   everywhere else they go through.
 final class CallCaptionsPill {
@@ -31,7 +35,7 @@ final class CallCaptionsPill {
         s.fontSize = 19.5
         // Room for a correction to lengthen a line before it has to wrap.
         s.maxLineShare = 0.88
-        s.maxLines = 3
+        s.maxLines = 2
         s.backdropColour = NSColor(calibratedWhite: 0.08, alpha: 0.65)
         // Twice the time to read it at 4 words a second (Victor, 2026-12-16).
         s.readMin = 2
@@ -40,7 +44,18 @@ final class CallCaptionsPill {
         return s
     }()
     static let canvas = NSSize(width: 728, height: style.height.rounded(.up))
-    static let bigShare: CGFloat = 0.8
+    /// Centre and bottom gap as shares of the screen, from Victor's boxes on the
+    /// 1728 × 1117 Retina.
+    struct Spot {
+        let centre: CGFloat
+        let bottom: CGFloat
+    }
+    static let smallSpot = Spot(centre: 805.5 / 1728, bottom: 0)
+    static let bigSpot = Spot(centre: 596.0 / 1728, bottom: 94.0 / 1117)
+    static let bigWidth: CGFloat = 1076.0 / 1728
+    static let bigBackdrop = NSColor(calibratedWhite: 0, alpha: 1)
+    /// Victor Effects goes up to + 7 (`EffectsLevel`, its 💬 sound captions).
+    static let level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.maximumWindow)) + 8)
     static let faint: CGFloat = 0.25
     /// Lines stay this long after the pointer leaves them.
     static let afterHover: CFTimeInterval = 2
@@ -55,7 +70,9 @@ final class CallCaptionsPill {
     private var lastTick: CFTimeInterval = 0
     private(set) var screen: NSScreen?
     private var base = 0
-    private var scale: CGFloat = 1
+    /// 0 small … 1 big, eased.
+    private var growth: CGFloat = 0
+    private var scale: CGFloat { 1 + (bigScale - 1) * growth }
     private(set) var hovered = false
     private(set) var isBig = false
     /// `/test/call-captions?hover=1|0` stands in for the pointer; nil = the real one.
@@ -70,7 +87,7 @@ final class CallCaptionsPill {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = .statusBar
+        panel.level = Self.level
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -128,7 +145,7 @@ final class CallCaptionsPill {
 
     private func start() {
         guard #available(macOS 14, *), link == nil, screen != nil else { return }
-        scale = targetScale
+        growth = isBig ? 1 : 0
         place()
         panel.alphaValue = 0
         panel.orderFrontRegardless()
@@ -163,7 +180,7 @@ final class CallCaptionsPill {
 
         let opacity: CGFloat = isBig || hovered ? 1 : Self.faint
         panel.alphaValue = ease(panel.alphaValue, to: opacity, dt: dt, tau: Self.fade, snap: 0.01)
-        scale = ease(scale, to: targetScale, dt: dt, tau: Self.grow, snap: 0.002)
+        growth = ease(growth, to: isBig ? 1 : 0, dt: dt, tau: Self.grow, snap: 0.002)
         place()
     }
 
@@ -172,18 +189,22 @@ final class CallCaptionsPill {
         return abs(goal - next) < snap ? goal : next
     }
 
-    private var targetScale: CGFloat {
-        guard isBig, let screen else { return 1 }
-        return screen.frame.width * Self.bigShare / Self.canvas.width
+    private var bigScale: CGFloat {
+        guard let screen else { return 1 }
+        return screen.frame.width * Self.bigWidth / Self.canvas.width
     }
 
-    /// Centred, the backdrop's bottom just above the screen's bottom edge, so the
-    /// block grows upward. The full frame: the Dock is on the left and hides.
+    /// On its spot, the backdrop's bottom held still, so the block grows upward. The full frame: the Dock is on the left and hides.
     private func place() {
         guard let sf = screen?.frame else { return }
         let w = Self.canvas.width * scale, h = Self.canvas.height * scale
-        let y = sf.minY + (LiveCaptionBand.edgeGap - view.backdrop.minY) * scale
-        let frame = NSRect(x: (sf.midX - w / 2).rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
+        let mix = { (a: CGFloat, b: CGFloat) in a + (b - a) * self.growth }
+        let centre = sf.minX + sf.width * mix(Self.smallSpot.centre, Self.bigSpot.centre)
+        let bottom = sf.minY + sf.height * mix(Self.smallSpot.bottom, Self.bigSpot.bottom)
+        view.backdropColour = Self.style.backdropColour.blended(withFraction: growth, of: Self.bigBackdrop)
+            ?? Self.bigBackdrop
+        let y = bottom + (LiveCaptionBand.edgeGap - view.backdrop.minY) * scale
+        let frame = NSRect(x: (centre - w / 2).rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
         if frame != panel.frame { panel.setFrame(frame, display: false) }
     }
 

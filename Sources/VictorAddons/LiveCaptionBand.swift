@@ -415,11 +415,14 @@ final class LiveCaptionBand {
         /// No line leaves before this (a moment after the pointer goes).
         var holdUntil: CFTimeInterval = 0
         var onClick: (() -> Void)?
+        /// Starts as the style's; the pill blackens it when big.
+        var backdropColour: NSColor
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { onClick?() }
 
         init(style: Style = Style()) {
             self.style = style
+            backdropColour = style.backdropColour
             lineHeight = style.lineHeight
             linePitch = style.linePitch
             let font = style.font
@@ -1261,7 +1264,7 @@ final class LiveCaptionBand {
                 NSGraphicsContext.current?.cgContext.scaleBy(x: k, y: k)
             }
             if backdropAlpha > 0.01, backdrop.width > 0 {
-                style.backdropColour.withAlphaComponent(style.backdropColour.alphaComponent * backdropAlpha).setFill()
+                backdropColour.withAlphaComponent(backdropColour.alphaComponent * backdropAlpha).setFill()
                 NSBezierPath(roundedRect: backdrop, xRadius: LiveCaptionBand.backdropRadius,
                              yRadius: LiveCaptionBand.backdropRadius).fill()
             }

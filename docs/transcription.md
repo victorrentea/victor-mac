@@ -167,21 +167,26 @@ Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the partici
   callCaptionsLocale en-GB` changes the English variant. The model downloaded itself in < 1 s the
   first time (`AssetInventory`). Measured with a 16 s `say` clip fed at real time: words on screen
   ~1–2 s after they were spoken, the text nearly verbatim ("second" came out "2nd").
-- **View: `CallCaptionsPill`**, third shape (2026-12-16), **Retina's bottom edge, centred** (the screen
-  that is shared; off the 👤 silhouette in the corner). Victor: *"put a break when they stop talking …
+- **View: `CallCaptionsPill`**, third shape (2026-12-16), on the **Retina's bottom edge, left of the
+  camera** (the screen that is shared). Victor: *"put a break when they stop talking …
   otherwise what they said a while ago stays on the screen for too long … the same spirit"* as Walkie's
   captions. It was one paragraph re-wrapped on every word, big and shared on hover. Now:
   - **Drawn by `LiveCaptionBand.TickerView`**, shared with 🎬 through `Style`; the pill's is
-    `conversation`: up to three lines rolling up, letters fading in, corrections swapped in.
+    `conversation`: up to two lines rolling up, letters fading in, corrections swapped in.
   - **Each line leaves after twice its own reading time** (0.5 s per word, 2 s at least) counted from
     *its* last word, even while the talk goes on below. In 🎬 the clock is silence, so an old line
     stays as long as anyone speaks.
   - **What rolled out never comes back**, even when a late final rewrites it; a last word still growing
     ("mod" → "module", how Apple's volatile results arrive) is the same word, not a correction.
   - **Faint (25 %) and out of the share** → **pointer on it: solid**, still small and private, nothing
-    leaves while it is read (2 s more after) → **click: big**, the same lines scaled to 80 % of the
-    screen, **`sharingType = .readOnly`, so the share shows it** → click again: small. Big, the last
+    leaves while it is read (2 s more after) → **click: big**, the same lines at ~29 pt on **solid
+    black**, **`sharingType = .readOnly`, so the share shows it** → click again: small. Big, the last
     line stays up in silence, so there is something to click; small, it all goes.
+  - **The two places are boxes Victor drew** on the 1728 × 1117 Retina, kept as shares of the screen
+    (`smallSpot`, `bigSpot`, `bigWidth`): small ends at 1169.5 pt, where 👤 his camera begins (1170 in
+    `/test/face-shadow`); big is 1076 pt wide, 94 pt off the bottom, its right edge left of the camera
+    too. Both boxes are two lines tall, hence two lines. If the camera moves or grows, move these.
+  - **Over every overlay**: level `maximumWindow + 8`, Victor Effects ending at + 7.
   - The panel takes the mouse only while the pointer is on the backdrop: a click there does not reach
     the app underneath.
 - **A pause starts a new line** (`SpeechPauses`: 0.8 s under −46 dBFS, or the tap delivering nothing).

@@ -54,6 +54,14 @@ final class CallCaptionsTextTests: XCTestCase {
         XCTAssertEqual(p.found[0].end, 3.5, accuracy: 0.06)
     }
 
+    /// Victor's boxes on the 1728 pt Retina; 👤 his camera starts at 1170.
+    func testBothSizesStayLeftOfTheCamera() {
+        typealias P = CallCaptionsPill
+        XCTAssertLessThanOrEqual(1728 * P.smallSpot.centre + P.canvas.width / 2, 1170)
+        XCTAssertLessThanOrEqual(1728 * (P.bigSpot.centre + P.bigWidth / 2), 1170)
+        XCTAssertEqual(P.canvas.height * 1728 * P.bigWidth / P.canvas.width, 112, accuracy: 4)
+    }
+
     // MARK: - The lines on screen
 
     private func ticker() -> LiveCaptionBand.TickerView {
@@ -116,8 +124,7 @@ final class CallCaptionsTextTests: XCTestCase {
 
     func testCuttingTheHeadKeepsTheLines() {
         let v = ticker()
-        v.setWords(["a", "b", "c"], committed: 3, breaks: [1, 2])
-        v.advance(dt: 0.01, now: CACurrentMediaTime() + 5)
+        v.setWords(["a", "b", "c"], committed: 3, breaks: [1, 2]) // two lines fit: "a" is pushed out
         XCTAssertEqual(v.lineTexts, ["b", "c"])
         v.dropHead(1)
         v.setWords(["b", "c", "d"], committed: 3, breaks: [0, 1])

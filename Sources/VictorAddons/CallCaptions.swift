@@ -11,11 +11,11 @@ import AVFoundation
 ///   it gets a second listener here beside whisper's socket;
 /// - **the words**: `CallCaptionsEngine`, Apple's on-device transcriber
 ///   (macOS 26) — nothing leaves the Mac, English only;
-/// - **the view**: `CallCaptionsPill`, faint at the bottom centre, solid under the
+/// - **the view**: `CallCaptionsPill`, faint at the bottom, solid under the
 ///   pointer, big and shared after a click.
 ///
 /// A tick in the 📡 screen-share menu, remembered. The pill goes at the
-/// bottom centre of the Retina — the screen that is shared and projected
+/// bottom of the Retina — the screen that is shared and projected
 /// (`NSScreen.pillScreens`; every screen's first when the lid is closed).
 final class CallCaptions {
     /// The tap's rate (`CallAudioTap.sampleRate`, which is macOS 14.2+ only).
