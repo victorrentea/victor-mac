@@ -44,9 +44,16 @@ final class TrainingSessionControlTests: XCTestCase {
         XCTAssertNil(C.parseSurvey(Data("nope".utf8)))
     }
 
-    func testResultsRowCarriesTheCountAndTheTick() {
-        XCTAssertEqual(C.resultsTitle(.init(active: true, answered: 4)), "🤖 Show AI Survey results (4 answered)")
-        XCTAssertTrue(C.resultsTitle(.init(active: true, revealed: true, answered: 4)).hasSuffix("✓"))
+    func testSurveyRowCountsOnlyWhileItRuns() {
+        XCTAssertEqual(C.surveyTitle(.init(active: false, answered: 4)), "🤖 AI Survey")
+        XCTAssertEqual(C.surveyTitle(.init(active: true, answered: 4)), "🤖 AI Survey · 4 answered")
+    }
+
+    func testDateFieldTakesADayOrAnInterval() {
+        for ok in ["", "2026-12-16", "2026-12-16..17", "2026-09-4+9", "2026-12-31..01-02", "2026-12-31..2027-01-02"] {
+            XCTAssertTrue(C.isValidDate(ok), ok)
+        }
+        for bad in ["2026-12-16..", "16 dec", "2026-13-01", "2026-12-16-17"] { XCTAssertFalse(C.isValidDate(bad), bad) }
     }
 
     func testErrorTextPrefersTheDaemonsMessage() {

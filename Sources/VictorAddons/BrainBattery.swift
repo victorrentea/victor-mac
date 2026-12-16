@@ -332,7 +332,7 @@ enum BreakSlotIcon {
             // *"contrastul foarte prost … tot textul pe alb, frumos, bold"*); red is the
             // frame's only. Paused: a moderate step back; the ▶ beside it is the real cue.
             // `flash`: a ☕ −1 just landed on the countdown — red for a moment.
-            .foregroundColor: flash ? NSColor.systemRed : ink.withAlphaComponent(paused ? 0.7 : 1),
+            .foregroundColor: flash ? NSColor.systemRed : paused ? ink.withAlphaComponent(0.6) : ink,
         ])
     }
 
@@ -358,11 +358,8 @@ enum BreakSlotIcon {
     }
 
     static let frameWidth: CGFloat = 1.5
-    /// Pure white on a dark bar, pure black on a light one — `labelColor` is only
-    /// 85% of either, and on a translucent bar every bit of contrast counts.
-    static let ink = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
-    }
+    /// The same white as every other icon on the bar.
+    static let ink = MenuBarInk.color
 
     static func draw(title: String, paused: Bool, stop: Bool = true, flash: Bool = false) {
         let l = layout(title: title, stop: stop)
@@ -380,7 +377,7 @@ enum BreakSlotIcon {
         s.draw(at: NSPoint(x: l.badge.midX - ts.width / 2, y: l.badge.midY - ts.height / 2))
 
         // Thin dividers, frame to frame, keep ⏸/▶ and ⏹ apart without cells of their own.
-        ink.withAlphaComponent(0.75).setFill()
+        ink.withAlphaComponent(0.66).setFill()
         for x in l.hasStop ? [l.pause.minX, l.stop.minX] : [l.pause.minX] {
             NSRect(x: x - 0.5, y: frameWidth, width: 1, height: height - 2 * frameWidth).fill()
         }

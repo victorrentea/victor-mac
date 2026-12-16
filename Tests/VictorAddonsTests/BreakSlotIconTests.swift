@@ -61,7 +61,7 @@ final class BreakSlotIconTests: XCTestCase {
 
     func testTheTimeIsTheBarsTextColourNotRed() {
         let color = BreakSlotIcon.text("☕ 04:15").attribute(.foregroundColor, at: 2, effectiveRange: nil) as? NSColor
-        XCTAssertEqual(color, BreakSlotIcon.ink.withAlphaComponent(1))
+        XCTAssertEqual(color, BreakSlotIcon.ink)
         let font = BreakSlotIcon.text("☕ 04:15").attribute(.font, at: 2, effectiveRange: nil) as? NSFont
         XCTAssertTrue(font?.fontDescriptor.symbolicTraits.contains(.bold) ?? false)
     }
@@ -104,7 +104,7 @@ final class BreakSlotIconTests: XCTestCase {
         let red = BreakSlotIcon.text("→☕ 9:42", flash: true).attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
         XCTAssertEqual(red, NSColor.systemRed)
         let ink = BreakSlotIcon.text("→☕ 9:42").attribute(.foregroundColor, at: 3, effectiveRange: nil) as? NSColor
-        XCTAssertEqual(ink, BreakSlotIcon.ink.withAlphaComponent(1))
+        XCTAssertEqual(ink, BreakSlotIcon.ink)
     }
 
     func testEachButtonHasItsOwnTooltip() {

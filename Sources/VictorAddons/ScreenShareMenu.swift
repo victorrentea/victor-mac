@@ -238,17 +238,14 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     /// the SF symbol (22×18 instead of 21×16), with **the V of the 💬 item's logo
     /// filling the front screen, centred**, so the eye finds *this app's* item
     /// among the bar's other screen glyphs (Victor, 2026-11-19).
-    /// Template, so it follows the bar; a live share adds a red dot, drawn into a
-    /// non-template copy in the bar's ink.
+    /// In the bar's ink (`MenuBarInk`); a live share adds a red dot.
     static func icon(live: Bool) -> NSImage {
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let ink: NSColor = live ? (dark ? .white : .black) : .black
         let size = NSSize(width: 22, height: 18)
         let image = NSImage(size: size, flipped: false) { _ in
             let line: CGFloat = 1.4
             let back = NSRect(x: 1, y: 6.5, width: 14.5, height: 10.5)
             let front = NSRect(x: 5, y: 1, width: 15.5, height: 11.5)
-            ink.setStroke()
+            MenuBarInk.color.setStroke()
             let b = NSBezierPath(roundedRect: back, xRadius: 2.5, yRadius: 2.5)
             b.lineWidth = line
             b.stroke()
@@ -274,7 +271,7 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             }
             return true
         }
-        image.isTemplate = !live
+        image.isTemplate = false
         image.accessibilityDescription = "Screen sharing"
         return image
     }

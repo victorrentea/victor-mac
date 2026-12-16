@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 16, 09:06"
+    static let BUILD_TIME = "Dec 16, 09:44"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -71,6 +71,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         item.view = newSessionRow
         return item
     }()
+    private var surveyItem: NSMenuItem!
+    private var stopSessionItem: NSMenuItem!
     private var surveyStartItem: NSMenuItem!
     private var surveyResultsItem: NSMenuItem!
     private var surveyStopItem: NSMenuItem!
@@ -434,12 +436,25 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         // 📝 Generate Feedback Form, right under the Interact Link (2026-09-29,
         // Victor) — both are things the room is shown, so they sit together.
         // refreshWsItem hides it outright outside a session.
-        // 🤖 The AI survey: Start, or Show results + Stop while it runs (2026-12-16).
-        surveyStartItem = addItem("🤖 Start AI Survey", action: #selector(startSurveyAction))
-        surveyResultsItem = addItem("", action: #selector(toggleSurveyResultsAction))
-        surveyStopItem = addItem("⏹️ Stop AI Survey", action: #selector(stopSurveyAction))
+        // 🤖 The AI survey, one row with its three gestures inside (2026-12-16).
+        surveyItem = addItem("🤖 AI Survey", action: nil)
+        let survey = NSMenu()
+        survey.autoenablesItems = false
+        func surveyRow(_ title: String, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            survey.addItem(item)
+            return item
+        }
+        surveyStartItem = surveyRow("▶️ Start", #selector(startSurveyAction))
+        surveyResultsItem = surveyRow("📊 Show results", #selector(toggleSurveyResultsAction))
+        surveyStopItem = surveyRow("⏹️ Stop", #selector(stopSurveyAction))
+        surveyItem.submenu = survey
         training.onChange = { [weak self] in self?.refreshWsItem() }
         feedbackFormItem = addItem("📝 Generate Feedback Form", action: #selector(publishFeedbackFormAction))
+        // ⏹️ One slip would close the room's pages: the click that counts is in the submenu.
+        stopSessionItem = addItem("⏹️ Stop session", action: nil)
+        stopSessionItem.submenu = confirmation("Yes, stop it for everyone", #selector(stopSessionAction))
         // 🔗 Display clipboard link ⧈ is back on the top level (2026-10-07,
         // Victor: copied a link, couldn't find the row in 👩🏻‍💻 Extras), but only
         // while the clipboard holds an http(s) link or the banner shows one —
@@ -1222,11 +1237,20 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         }
     }
 
-    // The dialogs run straight from the menu action, never inside `DispatchQueue.main.async`:
-    // a modal loop started from a main-queue block stalls that queue, and with it the whole
-    // app (55123 included), for as long as the dialog stays up.
+    /// "Are you sure?" as a submenu with one row, instead of a window.
+    private func confirmation(_ title: String, _ action: Selector) -> NSMenu {
+        let menu = NSMenu()
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+        return menu
+    }
+
+    @objc private func stopSessionAction() {
+        training.endSession { TrainingSessionDialogs.show($0, title: "The session did not stop") }
+    }
+
     @objc private func stopSurveyAction() {
-        guard TrainingSessionDialogs.confirmStop(answered: training.survey?.answered ?? 0) else { return }
         training.stopSurvey { TrainingSessionDialogs.show($0, title: "The AI survey did not stop") }
     }
 
@@ -1239,8 +1263,25 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         case "survey-start": training.startSurvey(then: log)
         case "survey-show": training.setResultsShown(q["on"] != "0", then: log)
         case "survey-stop": training.stopSurvey(then: log)
-        case "unfold":   // the menu with Start / Resume open, for `close` seconds
-            openMenu(unfolding: wsStatusItem, closeAfter: q["close"].flatMap(Double.init) ?? 4)
+        case "session-stop": training.endSession(then: log)
+        case "popup":   // the Start session submenu by itself, off the Retina, also during a session
+            training.refreshFolders()
+            let seconds = q["close"].flatMap(Double.init) ?? 4
+            let screen = NSScreen.physical.first { !$0.localizedName.localizedCaseInsensitiveContains("built-in") } ?? NSScreen.main
+            let at = NSPoint(x: (screen?.frame.midX ?? 0), y: (screen?.frame.maxY ?? 0) - 100)
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                guard let self, !self.isMenuOpen else { return }
+                self.wsStatusItem.submenu = nil
+                self.fillSessionSubmenu()
+                let timer = Timer(timeInterval: seconds, repeats: false) { [weak self] _ in self?.sessionSubmenu.cancelTracking() }
+                RunLoop.main.add(timer, forMode: .common)
+                self.sessionSubmenu.popUp(positioning: nil, at: at, in: nil)
+                timer.invalidate()
+                self.newSessionRow.reset()   // leave no test text in the row
+                self.refreshWsItem()
+            }
+        case "unfold":   // the menu with Start session (or `row=survey` / `stop`) open, for `close` seconds
+            openMenu(unfolding: q["row"] == "survey" ? surveyItem : q["row"] == "stop" ? stopSessionItem : wsStatusItem, closeAfter: q["close"].flatMap(Double.init) ?? 4)
         case "create": q["name"].map { training.create(name: $0, then: log) }
         case "resume": q["folder"].map { training.resume(folder: $0, then: log) }
         default: break
@@ -1249,7 +1290,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             items.filter { !$0.isHidden && !$0.isSeparatorItem }.map(\.title)
         }
         let json: [String: Any] = [
-            "rows": titles([wsStatusItem, surveyStartItem, surveyResultsItem, surveyStopItem]),
+            "rows": titles([wsStatusItem, surveyItem, stopSessionItem]),
+            "survey": titles((surveyItem.submenu?.items ?? []).filter(\.isEnabled)),
             "session": titles(wsStatusItem.submenu?.items ?? []),
             "daemon": TrainingSessionControl.base,
             "typed": [newSessionRow.date.stringValue, newSessionRow.topic.stringValue],
@@ -1280,7 +1322,6 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         let list = TrainingSessionControl.resumeList(training.folders, day: TrainingSessionControl.today())
         if !training.folders.isEmpty {
             sessionSubmenu.addItem(.separator())
-            row("Resume", nil, to: sessionSubmenu)   // no action: greyed, a header
             list.today.forEach { resume($0, to: sessionSubmenu, today: true) }
             list.recent.forEach { resume($0, to: sessionSubmenu) }
         }
@@ -1536,10 +1577,18 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     private func refreshWsItem() {
         feedbackFormItem?.isHidden = !sessionActive
         let survey = sessionActive && wsConnected ? training.survey : nil
-        surveyStartItem?.isHidden = survey.map(\.active) ?? true
-        surveyResultsItem?.isHidden = !(survey?.active ?? false)
-        surveyStopItem?.isHidden = !(survey?.active ?? false)
-        if let survey { surveyResultsItem?.title = TrainingSessionControl.resultsTitle(survey) }
+        stopSessionItem?.isHidden = !sessionActive
+        surveyItem?.isHidden = survey == nil
+        if let survey, surveyItem != nil {
+            surveyItem.title = TrainingSessionControl.surveyTitle(survey)
+            surveyStartItem.isEnabled = !survey.active
+            surveyResultsItem.isEnabled = survey.active
+            surveyResultsItem.title = "📊 Show results" + (survey.revealed ? "  ✓" : "")
+            surveyStopItem.isEnabled = survey.active
+            // Stopping deletes the answers: with any in, it takes a second click.
+            surveyStopItem.submenu = survey.active && survey.answered > 0
+                ? confirmation("Yes, stop and delete the answers", #selector(stopSurveyAction)) : nil
+        }
         wsStatusItem.submenu = nil
         if sessionActive {
             let shown = isJoinLinkShown?() ?? false
@@ -1556,7 +1605,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
                 wsStatusItem.title = "⏳ Starting \(starting)…"
                 wsStatusItem.isEnabled = false
             } else {
-                wsStatusItem.title = "🟡 Start / Resume session"
+                wsStatusItem.title = "🟡 Start session"
                 wsStatusItem.isEnabled = true
                 fillSessionSubmenu()
                 wsStatusItem.submenu = sessionSubmenu
@@ -1824,7 +1873,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         }
         let composite = NSImage(size: size)
         composite.lockFocus()
-        inked.draw(in: NSRect(origin: .zero, size: size))
+        inked.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver,
+                   fraction: MenuBarInk.strength)
         if let badge, !badge.isEmpty { drawBadge(badge, canvas: size) }
         composite.unlockFocus()
         composite.isTemplate = false
@@ -2033,7 +2083,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         // The grey half of `idle` is the same ink, see-through (`MicOverlay.idleOpacity`).
         symbol.draw(in: NSRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2,
                                width: drawn.width, height: drawn.height),
-                    from: .zero, operation: .sourceOver, fraction: MicOverlay.opacity(overlay))
+                    from: .zero, operation: .sourceOver,
+                    fraction: MicOverlay.opacity(overlay) * (MicOverlay.tints(overlay) ? 1 : MenuBarInk.strength))
         if let badge = badge, !badge.isEmpty {
             drawBadge(badge, canvas: size)
         }

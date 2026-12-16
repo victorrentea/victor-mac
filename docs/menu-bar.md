@@ -1,5 +1,10 @@
 # Menu Bar & Menu (MenuBarManager)
 
+**2026-12-16 — one white for every icon of his apps** (`MenuBarInk`, the same file in victor-effects,
+victor-insomnia, victor-net and walkie-talkie). On an inactive screen's bar macOS fades template images
+to ~28 % and drawn ones to ~65 %, so ☕ looked lit beside a nearly invisible walkie. Now nothing of his is
+a template on the bar: everything is drawn at 88 % white / black, what Wi-Fi and Bluetooth measure on both bars.
+
 What stays a menu row and why; rows removed in favour of the ⌘⌃ cheat-sheet (see `keyboard-overlays.md`).
 
 **2026-11-19 — the icon is a V, the microphone got its own item.** The 💬 item's picture is
@@ -23,25 +28,27 @@ and re-attached on every open. **The two 🔬 Fact-check rows are gone since 202
 
 - **☠️ Kill port** — submenu with recent ports + custom port dialog
 - **The training-assistant row has three states** (`refreshWsItem`): session started →
-  `🟢 Display Interact Link ⧈`; daemon up but **no session started** → `🟡 Start / Resume session`,
+  `🟢 Display Interact Link ⧈`; daemon up but **no session started** → `🟡 Start session`,
   a submenu (2026-12-16, see below; from 2026-11-20 the row opened the host landing page); daemon down → `🟥 Start training assistant` (runs `start.sh`). The V's corner badge wore the
   same three colours from 2026-11-27 until 2026-12-11, when every mark left the V.
 - **🎓 The host page's gestures are rows here since 2026-12-16** (`TrainingSessionControl`). Victor
   opened `127.0.0.1:1234/host` only to start/resume a session and to run the AI survey, so both
   moved here, as the same REST calls the page makes; the daemon did not change.
-  - **`🟡 Start / Resume session ▸`**: a row typed **in the menu itself** — date,
+  - **`🟡 Start session ▸`**: a row typed **in the menu itself** — date,
     name, Start (`NewSessionRow`, an `NSMenuItem.view`; the name takes the keyboard as the submenu opens,
     Return starts; it replaced a dialog the same day) — then the
     folders to resume: the one whose date prefix covers today on top (`· TODAY`), the 10 newest, the
     rest under *Older*; last, `🌐 Host page ↗` for what stayed only there (talks, quizzes, debates).
     The row reads `⏳ Starting …` until `session_started` comes: Google Drive can take 15 s. The
     participant view opens in the browser, as it did from the host page, and the join link comes up.
-  - **During a session**: `🤖 Start AI Survey`, replaced while one runs by
-    `🤖 Show AI Survey results (N answered)` (toggle, ✓ = the room sees them; N = the most answered
-    question) and `⏹️ Stop AI Survey`. **Stop deletes the answers**: the daemon only has *clear*, so
-    it asks first when there are any. Starting also wipes, so Start re-reads the state and leaves a
-    running survey alone.
-  - There is no *End session* row: the daemon ends it at midnight.
+    ⭐️ + date sit exactly over the folders' emoji + date (menu font, no *Resume* header); the date
+    takes an interval (`2026-12-16..17`), and Start stays grey while it is not one the daemon reads.
+  - **During a session**: `🤖 AI Survey · N answered ▸` (N = the most answered question) holds
+    `▶️ Start`, `📊 Show results` (toggle, ✓ = the room sees them) and `⏹️ Stop`. **Stop deletes the
+    answers**: the daemon only has *clear*. Starting also wipes, so Start re-reads the state and
+    leaves a running survey alone.
+  - `⏹️ Stop session ▸`: the folder stays and can be resumed. Otherwise the daemon ends it at midnight.
+  - **No windows**: both stops are confirmed by a one-row submenu (`Yes, …`); only a failure opens one.
   - `🟥 Start training assistant` passes `DAEMON_OPEN_BROWSER=0`: the host page no longer pops up.
   - A text sent by a participant was already here: the `From X: …` pill (`PasteNotice`).
 - **Renamed on 2026-09-22** (Victor's menu pass): `🟢 Interact Link` → `🟢 Display Interact Link ⧈`,

@@ -100,6 +100,14 @@ final class TrainingSessionControl {
         }
     }
 
+    /// The folder stays and can be resumed later, under the same join link.
+    func endSession(then: @escaping (Failure?) -> Void) {
+        overlayInfo("🎓 /api/session/end")
+        call("POST", "/api/session/end") { result in
+            if case .failure(let failure) = result { then(failure) } else { then(nil) }
+        }
+    }
+
     /// A session started or ended, or a start failed: nothing is pending and the survey is unknown.
     func sessionSettled() {
         starting = nil
@@ -202,8 +210,15 @@ final class TrainingSessionControl {
         return Survey(active: active, revealed: json["revealed"] as? Bool ?? false, answered: counts.max() ?? 0)
     }
 
-    static func resultsTitle(_ s: Survey) -> String {
-        "🤖 Show AI Survey results (\(s.answered) answered)" + (s.revealed ? "  ✓" : "")
+    static func surveyTitle(_ s: Survey) -> String {
+        "🤖 AI Survey" + (s.active ? " · \(s.answered) answered" : "")
+    }
+
+    /// Is what stands in the date field a date or an interval the daemon understands? Empty is fine.
+    static func isValidDate(_ text: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard let first = text.range(of: #"^\d{4}-\d{2}-\d{1,2}"#, options: .regularExpression) else { return text.isEmpty }
+        return covers(text, day: String(text[first]))
     }
 
     /// `2026-12-16 AI@Acme`. A `/` would make the daemon create a folder inside a folder.
@@ -282,18 +297,9 @@ final class TrainingSessionControl {
 
 /// What only a dialog can say. Asked for by a click in the menu, so they may take the focus.
 enum TrainingSessionDialogs {
-    /// Stopping deletes what the room answered, with no way back.
-    static func confirmStop(answered: Int) -> Bool {
-        guard answered > 0 else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Stop the AI survey?"
-        alert.informativeText = "It closes for everyone and the answers (\(answered) on the top question) are deleted."
-        alert.addButton(withTitle: "Stop and delete").hasDestructiveAction = true
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        return alert.runModal() == .alertFirstButtonReturn
-    }
-
+    /// Straight from a menu action or a run-loop block, never inside `DispatchQueue.main.async`:
+    /// a modal loop started from a main-queue block stalls that queue, and with it the whole
+    /// app (55123 included), for as long as the dialog stays up.
     static func show(_ failure: TrainingSessionControl.Failure?, title: String) {
         guard let failure else { return }
         let alert = NSAlert()

@@ -2,19 +2,32 @@ import AppKit
 
 /// ▶️ **Date + name + Start, typed straight into the menu** (2026-12-16, Victor: *"pornirea
 /// sesiunii să se întâmple inline în meniu, fără fereastră nouă"*). The view of the first row
-/// of 🟡 Start / Resume session. The name takes the keyboard when the submenu opens.
+/// of 🟡 Start session. The name takes the keyboard when the submenu opens.
+///
+/// ⭐️ + date stand exactly over the emoji + date of the folders below (*"să se alinieze
+/// perfect"*), in the menu's own font; the date is wide enough for `2026-12-31..01-02`.
 final class NewSessionRow: NSView, NSTextFieldDelegate {
     var onStart: ((String) -> Void)?
 
     let date = MenuTextField(string: "")
     let topic = MenuTextField(string: "")
     private let start = NSButton(title: "Start", target: nil, action: nil)
+    /// Where AppKit starts a row's title, and how far a rounded field sets its text in.
+    static let titleX: CGFloat = 14
+    static let fieldInset: CGFloat = 4
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 360, height: 30))
         autoresizingMask = .width
-        date.frame = NSRect(x: 14, y: 4, width: 84, height: 22)
-        topic.frame = NSRect(x: 104, y: 4, width: 182, height: 22)
+        let font = NSFont.menuFont(ofSize: 0)
+        let star = NSTextField(labelWithString: "⭐️")
+        star.font = font
+        star.sizeToFit()
+        star.setFrameOrigin(NSPoint(x: Self.titleX, y: (30 - star.frame.height) / 2))
+        addSubview(star)
+        let emoji = ("👨‍🏫 " as NSString).size(withAttributes: [.font: font]).width
+        date.frame = NSRect(x: Self.titleX + emoji - Self.fieldInset, y: 4, width: 138, height: 22)
+        topic.frame = NSRect(x: date.frame.maxX + 6, y: 4, width: 278 - date.frame.maxX, height: 22)
         topic.autoresizingMask = .width
         topic.placeholderString = "Workshop name@company"
         start.frame = NSRect(x: 290, y: 1, width: 60, height: 28)
@@ -24,7 +37,7 @@ final class NewSessionRow: NSView, NSTextFieldDelegate {
         start.target = self
         start.action = #selector(startAction)
         for field in [date, topic] {
-            field.font = .systemFont(ofSize: 13)
+            field.font = font
             field.bezelStyle = .roundedBezel
             field.cell?.isScrollable = true
             field.cell?.wraps = false
@@ -40,6 +53,7 @@ final class NewSessionRow: NSView, NSTextFieldDelegate {
     /// Today, no name: after a session started. A failed start keeps what was typed.
     func reset() {
         topic.stringValue = ""
+        day = ""
         refresh()
     }
 
@@ -51,7 +65,8 @@ final class NewSessionRow: NSView, NSTextFieldDelegate {
     }
 
     private var name: String? {
-        TrainingSessionControl.sessionName(date: date.stringValue, topic: topic.stringValue)
+        guard TrainingSessionControl.isValidDate(date.stringValue) else { return nil }
+        return TrainingSessionControl.sessionName(date: date.stringValue, topic: topic.stringValue)
     }
 
     override func viewDidMoveToWindow() {
@@ -75,6 +90,8 @@ final class NewSessionRow: NSView, NSTextFieldDelegate {
             return true
         case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
             window?.makeFirstResponder(control === topic ? date : topic)
+            // At the end, not all selected: an interval is today's date plus `..17`.
+            if control === topic { date.currentEditor()?.selectedRange = NSRange(location: date.stringValue.utf16.count, length: 0) }
             return true
         default:
             return false
