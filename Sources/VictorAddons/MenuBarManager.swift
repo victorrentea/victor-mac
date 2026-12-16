@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 16, 08:18"
+    static let BUILD_TIME = "Dec 16, 08:57"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -57,6 +57,12 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     private var memoryPressureItem: NSMenuItem!
     private var clipboardLinkItem: NSMenuItem!
     private var feedbackFormItem: NSMenuItem!
+    /// 🎓 What the host page was opened for (`TrainingSessionControl`).
+    let training = TrainingSessionControl.shared
+    private let sessionSubmenu = NSMenu()
+    private var surveyStartItem: NSMenuItem!
+    private var surveyResultsItem: NSMenuItem!
+    private var surveyStopItem: NSMenuItem!
     private var killSubmenu: NSMenu!
     private var portHistory: [Int] = []
     private var portItems: [Int: NSMenuItem] = [:]
@@ -417,6 +423,11 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         // 📝 Generate Feedback Form, right under the Interact Link (2026-09-29,
         // Victor) — both are things the room is shown, so they sit together.
         // refreshWsItem hides it outright outside a session.
+        // 🤖 The AI survey: Start, or Show results + Stop while it runs (2026-12-16).
+        surveyStartItem = addItem("🤖 Start AI Survey", action: #selector(startSurveyAction))
+        surveyResultsItem = addItem("", action: #selector(toggleSurveyResultsAction))
+        surveyStopItem = addItem("⏹️ Stop AI Survey", action: #selector(stopSurveyAction))
+        training.onChange = { [weak self] in self?.refreshWsItem() }
         feedbackFormItem = addItem("📝 Generate Feedback Form", action: #selector(publishFeedbackFormAction))
         // 🔗 Display clipboard link ⧈ is back on the top level (2026-10-07,
         // Victor: copied a link, couldn't find the row in 👩🏻‍💻 Extras), but only
@@ -856,6 +867,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         updateTranscribeTitle()
         refreshVoiceRecordItem()
         refreshWsItem()
+        refreshTrainingState()
         refreshClipboardLinkItem()
         portRefreshTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.refreshPortItems()
@@ -1164,18 +1176,111 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// The window is named **Training Assistant** (2026-09-23, Victor) — among a
     /// dozen Terminal windows it is the one that must be found again, to watch
     /// its log or to stop it.
-    /// The training-assistant daemon's host panel; with no session started it
-    /// is the landing page where one is started.
+    /// The training-assistant daemon's host panel: the last row of the session submenu, for
+    /// what stayed only there (a talk instead of a workshop, quizzes, debates…).
     static let hostLandingURL = URL(string: "http://127.0.0.1:1234/host")!
 
     @objc private func openHostLandingAction() {
         NSWorkspace.shared.open(Self.hostLandingURL)
     }
 
+    // The dialogs run straight from the menu action, never inside `DispatchQueue.main.async`:
+    // a modal loop started from a main-queue block stalls that queue, and with it the whole
+    // app (55123 included), for as long as the dialog stays up.
+    @objc private func newSessionAction() {
+        guard let name = TrainingSessionDialogs.askNewSession() else { return }
+        training.create(name: name) { TrainingSessionDialogs.show($0, title: "“\(name)” did not start") }
+    }
+
+    @objc private func resumeSessionAction(_ sender: NSMenuItem) {
+        guard let folder = sender.representedObject as? String else { return }
+        training.resume(folder: folder) { TrainingSessionDialogs.show($0, title: "“\(folder)” did not resume") }
+    }
+
+    @objc private func startSurveyAction() {
+        training.startSurvey { TrainingSessionDialogs.show($0, title: "The AI survey did not start") }
+    }
+
+    @objc private func toggleSurveyResultsAction() {
+        training.setResultsShown(!(training.survey?.revealed ?? false)) {
+            TrainingSessionDialogs.show($0, title: "The survey results did not change")
+        }
+    }
+
+    @objc private func stopSurveyAction() {
+        guard TrainingSessionDialogs.confirmStop(answered: training.survey?.answered ?? 0) else { return }
+        training.stopSurvey { TrainingSessionDialogs.show($0, title: "The AI survey did not stop") }
+    }
+
+    /// `GET /test/training?do=…`: the rows as they read now, after asking for an action (its
+    /// result shows on the next call). No dialogs: `stop` does not ask.
+    func testTraining(_ q: [String: String]) -> String {
+        let log: (TrainingSessionControl.Failure?) -> Void = { overlayInfo("🎓 test: \($0?.text ?? "ok")") }
+        switch q["do"] {
+        case "refresh": refreshTrainingState()
+        case "survey-start": training.startSurvey(then: log)
+        case "survey-show": training.setResultsShown(q["on"] != "0", then: log)
+        case "survey-stop": training.stopSurvey(then: log)
+        case "dialog":   // the new-workshop dialog for a screenshot, cancelled after 3 s
+            RunLoop.main.perform(inModes: [.common]) { [weak self] in self?.newSessionAction() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if NSApp.modalWindow != nil { NSApp.abortModal() } }
+        case "create": q["name"].map { training.create(name: $0, then: log) }
+        case "resume": q["folder"].map { training.resume(folder: $0, then: log) }
+        default: break
+        }
+        func titles(_ items: [NSMenuItem]) -> [String] {
+            items.filter { !$0.isHidden && !$0.isSeparatorItem }.map(\.title)
+        }
+        let json: [String: Any] = [
+            "rows": titles([wsStatusItem, surveyStartItem, surveyResultsItem, surveyStopItem]),
+            "session": titles(wsStatusItem.submenu?.items ?? []),
+            "daemon": TrainingSessionControl.base,
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The folders to resume, or the survey's state: ahead of time, and again on every open.
+    private func refreshTrainingState() {
+        if sessionActive { training.refreshSurvey() } else if wsConnected { training.refreshFolders() }
+    }
+
+    /// ▶︎ New workshop…, the folders to resume (today's first), and the host page.
+    private func fillSessionSubmenu() {
+        sessionSubmenu.removeAllItems()
+        func row(_ title: String, _ action: Selector?, to menu: NSMenu, folder: String? = nil) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = folder
+            menu.addItem(item)
+        }
+        func resume(_ f: TrainingSessionControl.Folder, to menu: NSMenu, today: Bool = false) {
+            row((f.isTalk ? "🎙️ " : "👨‍🏫 ") + f.name + (today ? "  · TODAY" : ""),
+                #selector(resumeSessionAction(_:)), to: menu, folder: f.name)
+        }
+        row("▶️ Start new workshop…", #selector(newSessionAction), to: sessionSubmenu)
+        let list = TrainingSessionControl.resumeList(training.folders, day: TrainingSessionControl.today())
+        if !training.folders.isEmpty {
+            sessionSubmenu.addItem(.separator())
+            row("Resume", nil, to: sessionSubmenu)   // no action: greyed, a header
+            list.today.forEach { resume($0, to: sessionSubmenu, today: true) }
+            list.recent.forEach { resume($0, to: sessionSubmenu) }
+        }
+        if !list.older.isEmpty {
+            let older = NSMenu()
+            list.older.forEach { resume($0, to: older) }
+            let item = NSMenuItem(title: "Older", action: nil, keyEquivalent: "")
+            item.submenu = older
+            sessionSubmenu.addItem(item)
+        }
+        sessionSubmenu.addItem(.separator())
+        row("🌐 Host page ↗", #selector(openHostLandingAction), to: sessionSubmenu)
+    }
+
     @objc private func startTrainingAssistantAction() {
         let script = """
         tell application "Terminal"
-            set t to do script "cd ~/workspace/training-assistant && ./start.sh"
+            set t to do script "cd ~/workspace/training-assistant && DAEMON_OPEN_BROWSER=0 ./start.sh"
             set custom title of t to "Training Assistant"
             set title displays custom title of t to true
             activate
@@ -1387,12 +1492,15 @@ class MenuBarManager: NSObject, NSMenuDelegate {
 
     func updateWsStatus(_ connected: Bool) {
         wsConnected = connected
+        refreshTrainingState()
         refreshWsItem()
         refreshMenuIcon()
     }
 
     func setJoinLinkEnabled(_ enabled: Bool) {
         sessionActive = enabled
+        training.sessionSettled()
+        refreshTrainingState()
         refreshWsItem()
         refreshMenuIcon()
     }
@@ -1409,6 +1517,12 @@ class MenuBarManager: NSObject, NSMenuDelegate {
 
     private func refreshWsItem() {
         feedbackFormItem?.isHidden = !sessionActive
+        let survey = sessionActive && wsConnected ? training.survey : nil
+        surveyStartItem?.isHidden = survey.map(\.active) ?? true
+        surveyResultsItem?.isHidden = !(survey?.active ?? false)
+        surveyStopItem?.isHidden = !(survey?.active ?? false)
+        if let survey { surveyResultsItem?.title = TrainingSessionControl.resultsTitle(survey) }
+        wsStatusItem.submenu = nil
         if sessionActive {
             let shown = isJoinLinkShown?() ?? false
             wsStatusItem.title = "🟢 Display Interact Link ⧈" + (shown ? "  ✓" : "")
@@ -1416,14 +1530,19 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             wsStatusItem.action = #selector(displayJoinLinkAction)
             wsStatusItem.target = self
         } else if wsConnected {
-            // 🟡 The daemon is up but no session is started (2026-11-20, Victor):
-            // the row used to say "WS connected" and do nothing; now it says what
-            // is missing and opens the host's landing page, where one is started.
-            // Yellow, not ⚪, since 2026-11-27 — the same colour as the V's badge.
-            wsStatusItem.title = "🟡 No session started ↗"
-            wsStatusItem.isEnabled = true
-            wsStatusItem.action = #selector(openHostLandingAction)
-            wsStatusItem.target = self
+            // 🟡 The daemon is up but no session is started: the row says what is missing
+            // and holds the way out, start or resume (2026-12-16; it used to open the
+            // host's landing page). Yellow, not ⚪, since 2026-11-27.
+            wsStatusItem.action = nil
+            if let starting = training.starting {
+                wsStatusItem.title = "⏳ Starting \(starting)…"
+                wsStatusItem.isEnabled = false
+            } else {
+                wsStatusItem.title = "🟡 Start / Resume session"
+                wsStatusItem.isEnabled = true
+                fillSessionSubmenu()
+                wsStatusItem.submenu = sessionSubmenu
+            }
         } else {
             wsStatusItem.title = "🟥 Start training assistant"
             wsStatusItem.isEnabled = true

@@ -75,6 +75,8 @@ case testTerminalFont
     case testBattery([String: String])
     /// Show a pill with the enum buttons — see docs/testing.md.
     case testBannerButtons([String: String])
+    /// 🎓 The session / AI survey rows, without the menu — see docs/testing.md.
+    case testTraining([String: String])
     /// Open / close the 💬 menu without the mouse — see docs/testing.md.
     case testMenuOpen(closeAfter: Double, appearance: String?)
     case testMenuBreak(closeAfter: Double)
@@ -565,6 +567,7 @@ case testTerminalFont
     /// Asks Chrome to publish the feedback form; returns JSON.
     var onFeedbackForm: ((String?) -> String)?
     var onTestFeedbackReminder: (() -> Void)?
+    var onTestTraining: (([String: String]) -> String)?
     /// Handles a freshly published survey; returns JSON.
     var onFeedbackPublished: ((String, String?) -> String)?
 
@@ -781,6 +784,9 @@ case testTerminalFont
                 DispatchQueue.main.async { self.onTestMenuOpen?(closeAfter, appearance) }
             case .testMenuBreak(let closeAfter):
                 DispatchQueue.main.async { self.onTestMenuBreak?(closeAfter) }
+            case .testTraining(let q):
+                contentType = "application/json"
+                body = self.onTestTraining?(q) ?? "{\"error\":\"unavailable\"}"
             case .testBannerButtons(let q):
                 contentType = "application/json"
                 body = self.onTestBannerButtons?(q) ?? "{\"error\":\"unavailable\"}"
@@ -1340,6 +1346,10 @@ case testTerminalFont
             var q: [String: String] = [:]
             for item in queryItems { q[item.name] = item.value ?? "" }
             return .testBannerButtons(q)
+        case "/test/training":
+            var q: [String: String] = [:]
+            for item in queryItems { q[item.name] = item.value ?? "" }
+            return .testTraining(q)
         case "/test/battery":
             var q: [String: String] = [:]
             for item in queryItems { q[item.name] = item.value ?? "" }

@@ -23,10 +23,25 @@ and re-attached on every open. **The two 🔬 Fact-check rows are gone since 202
 
 - **☠️ Kill port** — submenu with recent ports + custom port dialog
 - **The training-assistant row has three states** (`refreshWsItem`): session started →
-  `🟢 Display Interact Link ⧈`; daemon up but **no session started** → `🟡 No session started ↗`,
-  which opens the host landing page `http://127.0.0.1:1234/host` to start one (2026-11-20; was a
-  dead `🟢 WS connected` row); daemon down → `🟥 Start training assistant` (runs `start.sh`). The V's corner badge wore the
+  `🟢 Display Interact Link ⧈`; daemon up but **no session started** → `🟡 Start / Resume session`,
+  a submenu (2026-12-16, see below; from 2026-11-20 the row opened the host landing page); daemon down → `🟥 Start training assistant` (runs `start.sh`). The V's corner badge wore the
   same three colours from 2026-11-27 until 2026-12-11, when every mark left the V.
+- **🎓 The host page's gestures are rows here since 2026-12-16** (`TrainingSessionControl`). Victor
+  opened `127.0.0.1:1234/host` only to start/resume a session and to run the AI survey, so both
+  moved here, as the same REST calls the page makes; the daemon did not change.
+  - **`🟡 Start / Resume session ▸`**: `▶️ Start new workshop…` (a date + name dialog), then the
+    folders to resume: the one whose date prefix covers today on top (`· TODAY`), the 10 newest, the
+    rest under *Older*; last, `🌐 Host page ↗` for what stayed only there (talks, quizzes, debates).
+    The row reads `⏳ Starting …` until `session_started` comes: Google Drive can take 15 s. The
+    participant view opens in the browser, as it did from the host page, and the join link comes up.
+  - **During a session**: `🤖 Start AI Survey`, replaced while one runs by
+    `🤖 Show AI Survey results (N answered)` (toggle, ✓ = the room sees them; N = the most answered
+    question) and `⏹️ Stop AI Survey`. **Stop deletes the answers**: the daemon only has *clear*, so
+    it asks first when there are any. Starting also wipes, so Start re-reads the state and leaves a
+    running survey alone.
+  - There is no *End session* row: the daemon ends it at midnight.
+  - `🟥 Start training assistant` passes `DAEMON_OPEN_BROWSER=0`: the host page no longer pops up.
+  - A text sent by a participant was already here: the `From X: …` pill (`PasteNotice`).
 - **Renamed on 2026-09-22** (Victor's menu pass): `🟢 Interact Link` → `🟢 Display Interact Link ⧈`,
   `🔳 Display clipboard link` → `🔗 Display clipboard link ⧈` (⧈ = *this shows a QR*),
   `Send Clipboard to Notes / as Prompt` → `Clipboard ↗ Notes / Prompts`, `🤖 Prompts…` →

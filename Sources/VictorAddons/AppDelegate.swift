@@ -1353,6 +1353,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // /test/banner/buttons?auto=send&click=cancel&countdown=8&text=…&dark=0|1
         // — a fresh pill with the enum buttons; `?hide=1` takes it down.
         // Answers what was pressed / expired so far.
+        tabletServer?.onTestTraining = { [weak self] q in
+            let work: () -> String = { self?.menuBarManager.testTraining(q) ?? "{}" }
+            return Thread.isMainThread ? work() : DispatchQueue.main.sync(execute: work)
+        }
         tabletServer?.onTestBannerButtons = { [weak self] q in
             let work: () -> String = {
                 guard let self else { return "{}" }
