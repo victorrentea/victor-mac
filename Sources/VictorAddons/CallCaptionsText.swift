@@ -37,4 +37,45 @@ enum CallCaptionsText {
         }
         return lo
     }
+
+    // MARK: - Fade-out after reading time (2026-12-16)
+
+    /// Victor: *"să facă fade-out după ce probabil le-am citit — dublu timp cât mi-ar
+    /// trebui să le citesc"*. Adult silent reading is ~240 words a minute, 4 a second.
+    static let readingWordsPerSecond = 4.0
+    /// The "dublu timp".
+    static let readingFactor = 2.0
+    /// Even "yes." stays this long.
+    static let minHold = 2.0
+
+    /// Seconds a caption of `words` words stays up: twice the time to read it.
+    static func readSeconds(words: Int) -> Double {
+        readingFactor * Double(max(0, words)) / readingWordsPerSecond
+    }
+
+    /// When the caption may fade, all in seconds on one clock. Each new word
+    /// adds its reading time to a queue that starts no earlier than `now`; the
+    /// queue never runs longer than reading everything still on screen
+    /// (`shownWords` — words pushed off the top need no reading), and never
+    /// shorter than `minHold`.
+    static func readUntil(previous: Double, now: Double, newWords: Int, shownWords: Int) -> Double {
+        let queued = max(previous, now) + readSeconds(words: newWords)
+        let cap = now + readSeconds(words: shownWords)
+        return max(min(queued, cap), now + minHold)
+    }
+
+    /// `finals` minus what was already on screen when the caption last faded
+    /// (`seen`, the finals of that moment), so the next sentence does not bring
+    /// the read one back. The engine keeps only a tail of the finals, so the
+    /// match is on the end of `seen`; no match means all of it scrolled out.
+    static func unseen(_ finals: String, after seen: String) -> String {
+        guard hasWords(seen) else { return finals }
+        let anchor = tail(seen, keep: 120)
+        guard !anchor.isEmpty, let r = finals.range(of: anchor, options: .backwards) else { return finals }
+        return String(finals[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func wordCount(_ text: String) -> Int {
+        text.split(whereSeparator: { $0.isWhitespace }).count
+    }
 }

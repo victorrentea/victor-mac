@@ -13,8 +13,8 @@ import AVFoundation
 ///   (macOS 26) — nothing leaves the Mac, English only;
 /// - **the view**: `CallCaptionsPill`, small at the bottom centre, big on hover.
 ///
-/// A tick in the 📡 screen-share menu, remembered. The pill goes in the
-/// bottom-right corner of the Retina — the screen that is shared and projected
+/// A tick in the 📡 screen-share menu, remembered. The pill goes at the
+/// bottom centre of the Retina — the screen that is shared and projected
 /// (`NSScreen.pillScreens`; every screen's first when the lid is closed).
 final class CallCaptions {
     /// The tap's rate (`CallAudioTap.sampleRate`, which is macOS 14.2+ only).

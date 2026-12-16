@@ -167,14 +167,23 @@ Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the partici
   callCaptionsLocale en-GB` changes the English variant. The model downloaded itself in < 1 s the
   first time (`AssetInventory`). Measured with a 16 s `say` clip fed at real time: words on screen
   ~1–2 s after they were spoken, the text nearly verbatim ("second" came out "2nd").
-- **View: `CallCaptionsPill`**, flush in the **Retina's bottom-right corner** (the screen that is
-  shared; the full frame, since the Dock is on the left and hides). Small: two lines at 15 pt,
-  560 pt wide (the box Victor drew was ~550 × 47 pt), **`sharingType = .none`, so the share does not
-  carry it**. Pointer on it: three lines at 30 pt, 80 % of the screen wide, growing left and up from
-  the same corner (the pointer stays inside, no flapping), **`sharingType = .readOnly`, so the share
-  shows it**. Only the end of what was said is shown (leading words dropped until it fits); the
-  volatile guess is dimmer. Gone 12 s after the last word unless hovered. Click-through; the hover is
+- **View: `CallCaptionsPill`**, flush with the **Retina's bottom edge, centred** (the screen that is
+  shared; the full frame, since the Dock is on the left and hides). It sat in the bottom-right corner
+  until 2026-12-16, right over the 👤 silhouette; Victor: *"pune-le centrate și cu 30% mai mari … nu
+  în dreptul camerei siluetei mele, ci pe centru"*. Small: two lines at 19.5 pt, 728 pt wide
+  (15 pt / 560 pt × 1.3, `CallCaptionsPill.scale`), centred text, **`sharingType = .none`, so the
+  share does not carry it**. Pointer on it: three lines at 39 pt, 80 % of the screen wide, growing
+  sideways and up around the same bottom centre (the pointer stays inside, no flapping),
+  **`sharingType = .readOnly`, so the share shows it**. Only the end of what was said is shown
+  (leading words dropped until it fits); the volatile guess is dimmer. Click-through; the hover is
   polled at 20 Hz.
+- **Fade-out once read, twice over** (2026-12-16; it was a flat 12 s after the last word). Victor:
+  *"fade-out după ce probabil le-am citit — dublu timp cât mi-ar trebui să le citesc"*.
+  `CallCaptionsText.readUntil`: each new word queues 2 × 1/4 s (reading at ~240 words/min), the
+  queue never longer than reading what is still on screen (words pushed off the top need no
+  reading), 2 s at least; a 1 s fade. Hovered, it stays; off the pointer, 2 s more at least. What
+  faded is **not brought back** by the next sentence (`CallCaptionsText.unseen` drops the finals
+  that were on screen when it faded), so each appearance starts clean.
 - **Two traps found while building it.** A plain `setFrame` during the 0.15 s hover animation lost
   to the animation when it landed (a two-line text in a one-line pill), so every frame change goes
   through the animator. `NSAttributedString.draw(in:)` silently drops a last line that does not fit

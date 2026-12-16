@@ -1,17 +1,18 @@
 import AppKit
 
-/// 💬 The participants' words in the **bottom-right corner** of a screen: **small
+/// 💬 The participants' words at the **bottom centre** of a screen: **small
 /// and for Victor alone, big and shared while the pointer rests on it**
 /// (2026-12-11). Victor: *"in small, decent font I can read. But then when I
 /// hover it, it should go bigger for everyone to see"*, then *"să stea în colț,
 /// dreapta jos … ideal să n-apară în share-ul de Zoom sau Teams decât dacă le
-/// fac mari"*.
+/// fac mari"*. On 2026-12-16: *"pune-le centrate și cu 30% mai mari … și nu în
+/// dreptul camerei siluetei mele, ci pe centru"* — the 👤 silhouette sits in the
+/// bottom-right corner, so the pill moved to the bottom centre, everything ×1.3.
 ///
-/// - Two lines at 15 pt, 560 pt wide, flush with the bottom and right edges
-///   (the box Victor drew was ~550 × 47 pt); under the pointer, three lines at
-///   30 pt, 80 % of the screen wide. It grows **left and up from the same
-///   corner**, so the pointer that made it grow is still inside it and it
-///   cannot flap.
+/// - Two lines at 19.5 pt, 728 pt wide, flush with the bottom edge, centred;
+///   under the pointer, three lines at 39 pt, 80 % of the screen wide. It grows
+///   **sideways and up around the same bottom centre**, so the pointer that made
+///   it grow is still inside it and it cannot flap. The text is centred too.
 /// - **Small = out of the share, big = in it**: `sharingType` `.none` while
 ///   small, `.readOnly` while big. Zoom honours `.none` (checked for 👤
 ///   `FaceShadow` against Zoom's own composite, 2026-12-10).
@@ -19,7 +20,10 @@ import AppKit
 ///   the pointer, as `LiveCaptionBand` does.
 /// - Only the *end* of what was said is shown: leading words are dropped until
 ///   the text fits. The volatile guess is drawn dimmer than the finals.
-/// - Gone after 12 s without a new word, unless the pointer is on it.
+/// - **Fades out once read twice over** (`CallCaptionsText.readUntil`: 2 × the
+///   reading time at 4 words/s of what came in, capped by what is on screen,
+///   2 s at least), unless the pointer is on it. What faded is not brought back
+///   by the next sentence (`CallCaptionsText.unseen`).
 final class CallCaptionsPill {
     struct Look {
         let font: NSFont
@@ -28,25 +32,33 @@ final class CallCaptionsPill {
         let padY: CGFloat
         let backdrop: CGFloat
     }
-    static let small = Look(font: .systemFont(ofSize: 15, weight: .semibold), maxLines: 2,
-                            padX: 12, padY: 7, backdrop: 0.55)
-    static let big = Look(font: .systemFont(ofSize: 30, weight: .semibold), maxLines: 3,
-                          padX: 22, padY: 12, backdrop: 0.72)
-    static let smallWidth: CGFloat = 560
-    static let idleHide: TimeInterval = 12
+    /// "cu 30% mai mari" (2026-12-16): font, padding and the small width alike,
+    /// so the small one still holds the same words per line.
+    static let scale: CGFloat = 1.3
+    static let small = Look(font: .systemFont(ofSize: 15 * scale, weight: .semibold), maxLines: 2,
+                            padX: (12 * scale).rounded(), padY: (7 * scale).rounded(), backdrop: 0.55)
+    static let big = Look(font: .systemFont(ofSize: 30 * scale, weight: .semibold), maxLines: 3,
+                          padX: (22 * scale).rounded(), padY: (12 * scale).rounded(), backdrop: 0.72)
+    static let smallWidth: CGFloat = 560 * scale
+    static let fadeDuration: TimeInterval = 1.0
 
     private let panel: NSPanel
     private let view = PillView()
     private(set) var screen: NSScreen?
     private var finals = ""
     private var volatile = ""
+    /// The engine's finals when the pill last faded: already read, not shown again.
+    private var seenFinals = ""
+    /// Words on screen at the last update, to tell how many are new.
+    private var lastTotalWords = 0
+    /// Fade once the clock passes this (`CallCaptionsText.readUntil`).
+    private var readUntil: TimeInterval = 0
     private(set) var hovered = false
     /// `/test/call-captions?hover=1|0` stands in for the pointer; nil = the real one.
     var testHover: Bool? { didSet { pollHover() } }
     /// `/test/call-captions?capturable=1`: let `screencapture` see the small one too
     /// (only ever with `screen=ext`).
     var testCapturable = false { didSet { applySharing() } }
-    private var lastTextAt = Date.distantPast
     private var timer: Timer?
     private(set) var isShown = false
 
@@ -79,19 +91,29 @@ final class CallCaptionsPill {
 
     func detach() {
         timer?.invalidate(); timer = nil
-        finals = ""; volatile = ""
+        finals = ""; volatile = ""; seenFinals = ""; lastTotalWords = 0
         hide()
     }
 
-    func setText(finals: String, volatile: String) {
+    func setText(finals rawFinals: String, volatile: String) {
+        // The engine restarted (finals shorter than what was seen): nothing is "seen".
+        if rawFinals.count < seenFinals.count { seenFinals = "" }
+        let finals = CallCaptionsText.unseen(rawFinals, after: seenFinals)
         let changed = finals != self.finals || volatile != self.volatile
         self.finals = finals
         self.volatile = volatile
-        guard changed, !(finals.isEmpty && volatile.isEmpty) else { return }
-        lastTextAt = Date()
+        self.rawFinals = rawFinals
+        guard changed, CallCaptionsText.hasWords(finals) || CallCaptionsText.hasWords(volatile) else { return }
+        let total = CallCaptionsText.wordCount(finals) + CallCaptionsText.wordCount(volatile)
+        let newWords = max(0, total - lastTotalWords)
+        lastTotalWords = total
         show()
         layout(animated: false)
+        readUntil = CallCaptionsText.readUntil(previous: readUntil, now: Self.now(),
+                                               newWords: newWords, shownWords: CallCaptionsText.wordCount(shownText))
     }
+    private var rawFinals = ""
+    private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     var frame: NSRect { panel.frame }
     var shownText: String { view.text?.string ?? "" }
@@ -119,9 +141,12 @@ final class CallCaptionsPill {
         guard isShown else { return }
         isShown = false
         hovered = false
+        // Read: the next sentence starts on a clean pill.
+        seenFinals = rawFinals
+        finals = ""; volatile = ""; lastTotalWords = 0
         applySharing()
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = 0.4
+            ctx.duration = Self.fadeDuration
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             guard let self, !self.isShown else { return }
@@ -132,7 +157,7 @@ final class CallCaptionsPill {
     private func tick() {
         guard isShown else { return }
         pollHover()
-        if !hovered, Date().timeIntervalSince(lastTextAt) > Self.idleHide { hide() }
+        if !hovered, Self.now() > readUntil { hide() }
     }
 
     private func pollHover() {
@@ -147,7 +172,8 @@ final class CallCaptionsPill {
         }
         guard now != hovered else { return }
         hovered = now
-        if hovered { lastTextAt = Date() }
+        // Off the pointer: a moment to finish the line before it fades.
+        if !hovered { readUntil = max(readUntil, Self.now() + CallCaptionsText.minHold) }
         applySharing()
         layout(animated: true)
     }
@@ -166,7 +192,7 @@ final class CallCaptionsPill {
                                                 options: [.usesLineFragmentOrigin, .usesFontLeading]).height)
         let lineHeight = ceil(look.font.ascender - look.font.descender + look.font.leading)
         let height = max(textHeight, lineHeight) + 2 * look.padY
-        let frame = NSRect(x: sf.maxX - width, y: sf.minY, width: width, height: height)
+        let frame = NSRect(x: (sf.midX - width / 2).rounded(), y: sf.minY, width: width, height: height)
         view.text = text
         view.look = look
         // Always through the animator, even when not animated: a plain setFrame
@@ -190,7 +216,7 @@ final class CallCaptionsPill {
         let build: (Int) -> NSAttributedString = { drop in
             let out = NSMutableAttributedString()
             let para = NSMutableParagraphStyle()
-            para.alignment = .left
+            para.alignment = .center
             para.lineBreakMode = .byWordWrapping
             let f = finalWords.dropFirst(min(drop, finalWords.count)).joined(separator: " ")
             let v = volatileWords.dropFirst(max(0, drop - finalWords.count)).joined(separator: " ")
@@ -216,16 +242,18 @@ final class CallCaptionsPill {
         override var isFlipped: Bool { true }
 
         override func draw(_ dirtyRect: NSRect) {
-            // Flush in the corner: only the top-left corner is rounded (flipped view).
-            let r = min(12, bounds.height / 2)
+            // Flush with the bottom edge: only the two top corners are rounded (flipped view).
+            let r = min(14, bounds.height / 2)
             let b = bounds
             let path = NSBezierPath()
-            path.move(to: NSPoint(x: b.maxX, y: b.minY))
+            path.move(to: NSPoint(x: b.maxX, y: b.maxY))
+            path.line(to: NSPoint(x: b.maxX, y: b.minY + r))
+            path.appendArc(withCenter: NSPoint(x: b.maxX - r, y: b.minY + r), radius: r,
+                           startAngle: 0, endAngle: 270, clockwise: true)
             path.line(to: NSPoint(x: b.minX + r, y: b.minY))
             path.appendArc(withCenter: NSPoint(x: b.minX + r, y: b.minY + r), radius: r,
                            startAngle: 270, endAngle: 180, clockwise: true)
             path.line(to: NSPoint(x: b.minX, y: b.maxY))
-            path.line(to: NSPoint(x: b.maxX, y: b.maxY))
             path.close()
             NSColor.black.withAlphaComponent(look.backdrop).setFill()
             path.fill()
