@@ -522,7 +522,11 @@ final class BrainBatteryIndicator: NSObject, NSMenuDelegate {
         menu.addItem(breakRow)
         menu.addItem(.separator())
         let refill = NSMenuItem(title: "Refill now", action: #selector(refillNow), keyEquivalent: "")
-        refill.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Refill")
+        // A full green battery: what the row does (Victor, 2026-12-17). Not a template, or the menu greys it.
+        let full = NSImage(systemSymbolName: "battery.100percent", accessibilityDescription: "Refill")
+            ?? NSImage(systemSymbolName: "battery.100", accessibilityDescription: "Refill")
+        refill.image = full?.withSymbolConfiguration(.init(paletteColors: [.systemGreen]))
+        refill.image?.isTemplate = false
         refill.target = self
         menu.addItem(refill)
         let hide = NSMenuItem(title: "Hide until the next break", action: #selector(hideNow), keyEquivalent: "")
