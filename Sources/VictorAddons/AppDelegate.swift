@@ -2250,17 +2250,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self?.retinaShareRes.sharing = sharing
             self?.participantClock.tick()
             self?.screenShareMenu.refresh()
-            // 🎥 A Zoom share just started: lay the meeting out again (ticked row in 📡).
-            if let self, ZoomAutoLayoutSettings.shouldRun(sharingNow: sharing,
-                                                          zoomSharing: self.shareWatch.lastRaw.zoom,
-                                                          enabled: ZoomAutoLayoutSettings.isEnabled) {
-                overlayInfo("🎥 Zoom share started → auto Layout Zoom")
-                self.layoutZoom()
-            }
         }
         // 👤 The face shadow only while Zoom really sends the Retina out — not
         // for a call, a Teams share (no cut-out there) or a shared window.
-        shareWatch.onZoomRetinaChange = { [weak self] on in self?.faceShadow.setZoomSharing(on) }
+        // 🎥 …and the start of that same share lays the meeting out again (ticked
+        // row in 📡) — not the general sharing edge, which `CptHost` lights on a join.
+        shareWatch.onZoomRetinaChange = { [weak self] on in
+            self?.faceShadow.setZoomSharing(on)
+            if let self, ZoomAutoLayoutSettings.shouldRun(zoomSharesRetinaNow: on,
+                                                          enabled: ZoomAutoLayoutSettings.isEnabled) {
+                overlayInfo("🎥 Zoom shares the Retina → auto Layout Zoom")
+                self.layoutZoom()
+            }
+        }
         VoiceRoutes.share = shareWatch
         shareWatch.start()
         screenShareMenu.onFaceShadowMode = { [weak self] in self?.faceShadow.apply() }

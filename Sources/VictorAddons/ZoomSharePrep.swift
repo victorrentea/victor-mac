@@ -160,6 +160,15 @@ final class ZoomSharePrep {
     private var placementAttempts = 0
     private var placementDone = false
     private static let maxPlacementAttempts = 4
+    /// Share is still owed for this opening of the picker: set by the first scan
+    /// whenever it takes over, pressed (again) off the safety poll once the
+    /// cut-out sits (or its attempts ran out) for as long as the picker stays
+    /// open — a press Zoom took closes it and resets this. On 2026-12-17 (13:01, 14:02) the first
+    /// placement missed, Share was pressed in the same instant and did not take,
+    /// and the retries then put Victor in the corner of a picker nobody closed.
+    private var sharePending = false
+    private var shareAttempts = 0
+    private static let maxShareAttempts = 4
 
     func start() {
         attachToZoomIfRunning()
@@ -254,11 +263,15 @@ final class ZoomSharePrep {
             dialogWasOpen = false
             placementAttempts = 0
             placementDone = false
+            sharePending = false
+            shareAttempts = 0
             return
         }
         if dialogWasOpen {
-            // Sound + layout are done; the cut-out may still need another go.
+            // Sound + layout are done; the cut-out may still need another go,
+            // and Share comes after it.
             retryPlacementIfNeeded(in: dialog)
+            retryShareIfNeeded(in: dialog)
             return
         }
 
@@ -309,10 +322,21 @@ final class ZoomSharePrep {
             placementDone = placed == true
         }
 
-        // Last: this both starts the share and closes the picker.
+        // Last: this both starts the share and closes the picker. Not over a
+        // cut-out that missed its corner — the retries place it, then press.
         var pressedShare = false
+        var shareWhy: String?
         if takingOver {
-            pressedShare = Self.pressShareButton(in: dialog)
+            if wantsPlacement && placed != true {
+                shareWhy = "after the cut-out"
+            } else {
+                shareAttempts += 1
+                shareWhy = Self.pressShareButton(in: dialog)
+                pressedShare = shareWhy == nil
+            }
+            // Pending even after a press: a picker still open on the next scan
+            // means Zoom did not take it, and it is pressed again.
+            sharePending = true
         }
 
         let result = Result(soundWasAlreadyOn: wasOn, soundOnNow: onNow,
@@ -324,7 +348,8 @@ final class ZoomSharePrep {
                     + (placed.map { ", cut-out \($0 ? "placed" : "NOT placed")" } ?? "")
                     + (mods.isEmpty ? "" : " [mods=\(mods.rawValue)]")
                     + (optionHeld ? ", ⌥ held → left the picker open"
-                                 : (pressedShare ? ", share started" : "")))
+                                 : (pressedShare ? ", share started"
+                                    : shareWhy.map { ", Share pending (\($0))" } ?? "")))
         DispatchQueue.main.async { [weak self] in self?.onResult?(result) }
     }
 
@@ -347,6 +372,31 @@ final class ZoomSharePrep {
             placementDone = true
             overlayInfo("ZoomSharePrep: cut-out placed on attempt \(placementAttempts)")
         }
+    }
+
+    /// Presses Share once the cut-out is placed (or has used its attempts), and
+    /// again on later scans while the picker is still open — a press Zoom took
+    /// closes it, and this is never reached again. The old code gave up after
+    /// one try and left the picker open with Victor already placed.
+    private func retryShareIfNeeded(in dialog: AXUIElement) {
+        guard sharePending else { return }
+        if wantsPlacement, !placementDone, placementAttempts < Self.maxPlacementAttempts { return }
+        // ⌥ held now = Victor took the picker over meanwhile; leave it to him.
+        if KeySimulator.heldModifiers().contains(.maskAlternate) {
+            sharePending = false
+            overlayInfo("ZoomSharePrep: ⌥ held → Share left to Victor")
+            return
+        }
+        guard shareAttempts < Self.maxShareAttempts else {
+            sharePending = false
+            overlayInfo("ZoomSharePrep: picker still open after \(shareAttempts) Share attempts — left to Victor")
+            return
+        }
+        shareAttempts += 1
+        let why = Self.pressShareButton(in: dialog)
+        overlayInfo("ZoomSharePrep: Share attempt \(shareAttempts): "
+                    + (why.map { "not pressed (\($0))" } ?? "pressed")
+                    + (wantsPlacement && !placementDone ? ", cut-out NOT placed" : ""))
     }
 
     /// `GET /test/zoom-share` — reports what the scanner can see right now and
@@ -374,6 +424,8 @@ final class ZoomSharePrep {
             self?.dialogWasOpen = false
             self?.placementAttempts = 0
             self?.placementDone = false
+            self?.sharePending = false
+            self?.shareAttempts = 0
             self?.scan()
         }
         return snapshot
@@ -655,11 +707,15 @@ final class ZoomSharePrep {
 
     /// Presses the green confirm button, which both starts the share and closes
     /// the picker — so it must come last, after the checkbox, the layout and the
-    /// cut-out drag have all landed.
-    private static func pressShareButton(in dialog: AXUIElement) -> Bool {
-        guard let button = findButtonWithDescriptionPrefix(shareButtonPrefix, in: dialog),
-              (attr(button, kAXEnabledAttribute) as? Bool) != false else { return false }
-        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    /// cut-out drag have all landed. nil when pressed, else why not (logged).
+    private static func pressShareButton(in dialog: AXUIElement) -> String? {
+        guard let button = findButtonWithDescriptionPrefix(shareButtonPrefix, in: dialog) else {
+            return "no Share button"
+        }
+        if (attr(button, kAXEnabledAttribute) as? Bool) == false { return "Share button disabled" }
+        if NSEvent.pressedMouseButtons & 1 != 0 { return "mouse button down" }
+        let err = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        return err == .success ? nil : "AXPress error \(err.rawValue)"
     }
 
     private static func findButtonWithDescriptionPrefix(_ prefix: String,

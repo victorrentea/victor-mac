@@ -82,10 +82,18 @@ enum ZoomAutoLayoutSettings {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
-    /// Only the off→on edge of a **Zoom** share: a Teams share, a share ending,
+    /// Only the off→on edge of **Zoom sending the Retina out**
+    /// (`MeetingShareWatch.zoomSharesRetina`): a Teams share, a share ending,
     /// or the row unticked do nothing.
-    static func shouldRun(sharingNow: Bool, zoomSharing: Bool, enabled: Bool) -> Bool {
-        sharingNow && zoomSharing && enabled
+    ///
+    /// Not the general "sharing" edge (2026-12-17): that one also counts
+    /// `CptHost` running, and `CptHost` comes up when Zoom (re)joins a meeting —
+    /// 12:59:08 that day, two minutes before the real share at 13:01:30 — so the
+    /// layout ran on the join, the share itself found "sharing" already ON and
+    /// nothing re-laid the meeting out. A 5 s blink at 14:02 was swallowed by
+    /// the 6 s off-debounce the same way.
+    static func shouldRun(zoomSharesRetinaNow: Bool, enabled: Bool) -> Bool {
+        zoomSharesRetinaNow && enabled
     }
 }
 
