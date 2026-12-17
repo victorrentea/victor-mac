@@ -1,7 +1,8 @@
 import AppKit
 
 /// 🔍 A picked slide-search result → that deck open in PowerPoint, at that slide,
-/// for editing; never a slide show. Moved here from powerpoint-addons' font bar
+/// for editing — or, picked with ⌘ (⌘Return, ⌘click), a slide show started
+/// on that slide (`present`). Moved here from powerpoint-addons' font bar
 /// on 2026-12-12, quirks and all (`docs/victor-search.md`):
 ///
 /// - a deck already open is matched by **file identity**, not by path (Google
@@ -60,6 +61,44 @@ enum SlideNavigator {
         """
     }
 
+    /// ⌘-pick: a slide show of that deck, starting on that slide. `go to slide`
+    /// on a running show's view answers -50 (measured 2026-12-17), so the show is
+    /// started there instead: the range set to that slide…the end, run, and the
+    /// deck's own settings put back at once (they are saved in the file). Returns
+    /// the slide the show is on.
+    static func presentScript(deck: String, slide: Int) -> String {
+        """
+        with timeout of 15 seconds
+          tell application "Microsoft PowerPoint"
+            repeat with i from 1 to count of document windows
+              set vWin to document window i
+              if full name of presentation of vWin is \(quoted(deck)) then
+                set vPres to presentation of vWin
+                set vSlide to \(slide)
+                set vCount to count of slides of vPres
+                if vSlide > vCount then set vSlide to vCount
+                set vSet to slide show settings of vPres
+                set vRange to range type of vSet
+                set vFrom to starting slide of vSet
+                set vTo to ending slide of vSet
+                set range type of vSet to slide show range
+                set starting slide of vSet to vSlide
+                set ending slide of vSet to vCount
+                set vShow to run slide show vSet
+                try
+                  set starting slide of vSet to vFrom
+                  set ending slide of vSet to vTo
+                  set range type of vSet to vRange
+                end try
+                return (slide index of slide of slideshow view of vShow) as text
+              end if
+            end repeat
+            return "no window"
+          end tell
+        end timeout
+        """
+    }
+
     /// What the read-back says about the jump.
     static func verdict(landed: Int, wanted: Int, deck: String) -> (ok: Bool, message: String) {
         landed == wanted ? (true, "at slide \(landed) of \(deck)")
@@ -68,8 +107,9 @@ enum SlideNavigator {
 
     /// Opens the deck at `path` and shows slide `slide` (1-based). Waits for the
     /// deck to load (60 s at most), in short steps on its own queue.
+    /// `present`: then a slide show from that slide (`presentScript`).
     /// `done(landed, message)` on the main queue: landed on that slide?
-    static func goTo(path: String, slide: Int, done: @escaping (Bool, String) -> Void) {
+    static func goTo(path: String, slide: Int, present: Bool = false, done: @escaping (Bool, String) -> Void) {
         func finish(_ ok: Bool, _ message: String) { DispatchQueue.main.async { done(ok, message) } }
         func openName() -> String? {
             let names = AppleScriptRunner.runDetailed(openDecksScript, timeout: 8).output ?? ""
@@ -82,7 +122,14 @@ enum SlideNavigator {
                 let r = AppleScriptRunner.runDetailed(goToSlideScript(deck: name, slide: slide), timeout: 12)
                 if let at = r.output.flatMap({ Int($0) }) {
                     let v = verdict(landed: at, wanted: slide, deck: name)
-                    return finish(v.ok, v.message)
+                    guard present else { return finish(v.ok, v.message) }
+                    let show = AppleScriptRunner.runDetailed(presentScript(deck: name, slide: slide), timeout: 17)
+                    guard let shown = show.output.flatMap({ Int($0) }) else {
+                        let why = [show.error, show.output].compactMap { $0 }.first { !$0.isEmpty } ?? "no answer"
+                        return finish(false, "slide show of \(name) not started: \(why)")
+                    }
+                    let s = verdict(landed: shown, wanted: slide, deck: name)
+                    return finish(s.ok, "slide show " + s.message)
                 }
                 last = [r.error, r.output].compactMap { $0 }.first { !$0.isEmpty } ?? last
             }

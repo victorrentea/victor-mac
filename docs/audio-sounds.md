@@ -166,6 +166,12 @@ on battery too:
   same mic and room most likely), else **−23 LUFS**, EBU R128's programme level — a voice
   that is not quiet, so until he has spoken for two seconds the first effects may come out
   a little louder than intended, never silenced.
+- **☕ Frozen for a real break** (2026-12-17): while a break watch is up (`runningBreak`,
+  read by `BreakTimeMirror` each second → `VoiceMeter.setOnBreak`), voiceRef stays at what it
+  was when the break began (`voiceRefSource: "break"`), and at its end the speech heard during
+  it is dropped (`VoiceStats.forgetSpeech`). Ten minutes of a room on a break are murmurs the
+  gate adapts to and counts as speech: the "voice" sank to −43…−52 LUFS and the break-over
+  gong played 35–44 dB under.
 
 **Out**: `GET /voice/level` (small JSON: `sharing, speaking, momentary, peakHold, normal,
 top, gate, voiceRef, voiceRefSource, device, deviceWhy, ageMs`), answered on the server

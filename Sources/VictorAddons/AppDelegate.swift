@@ -150,8 +150,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         let panel = VictorSearchPanel()
         // A note's link row: his own Chrome profile, on the screen he is looking at (as the ⌘⌃ openers).
         panel.onOpenLink = { [weak self] url in self?.openUrlInChrome(url, target: .screenUnderMouse) }
-        panel.onPickSlide = { hit in
-            SlideNavigator.goTo(path: hit.path, slide: hit.slide) { ok, message in
+        panel.onPickSlide = { hit, present in
+            SlideNavigator.goTo(path: hit.path, slide: hit.slide, present: present) { ok, message in
                 if ok { overlayInfo("🔍 Victor Search: \(message)") } else { overlayError("🔍 Victor Search: \(message)") }
                 NSRunningApplication.runningApplications(withBundleIdentifier: SlideNavigator.powerPointBundle)
                     .first?.activate()

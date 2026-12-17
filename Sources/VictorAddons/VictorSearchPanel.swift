@@ -128,7 +128,8 @@ enum SpotlightLook {
 /// app rows (icon + name), a divider, the slides in tiers, a quiet note. Never
 /// first responder — the keyboard stays in the field.
 final class SearchResultsView: NSView {
-    var onPick: (SearchSelection) -> Void = { _ in }
+    /// The row clicked, and whether ⌘ was held (a slide → its slide show).
+    var onPick: (SearchSelection, Bool) -> Void = { _, _ in }
     let thumbnails = SlideThumbnails()
     private(set) var apps: [AppHit] = []
     private(set) var notes = NoteSection()
@@ -201,7 +202,7 @@ final class SearchResultsView: NSView {
     override func mouseExited(with event: NSEvent) { hovered = nil }
     override func mouseDown(with event: NSEvent) {}   // the click is taken at mouse up
     override func mouseUp(with event: NSEvent) {
-        if let picked = hit(event) { onPick(picked) }
+        if let picked = hit(event) { onPick(picked, event.modifierFlags.contains(.command)) }
     }
 
     // MARK: Drawing
@@ -644,6 +645,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         /// ⌘0…⌘9 while this panel is key (the categories). Not through the global
         /// tap: with the panel closed ⌘1…⌘3 belong to the app in front.
         var onCommandDigit: (Int) -> Bool = { _ in false }
+        /// ⌘Return: the selection opened "harder" (a slide → its slide show).
+        var onCommandReturn: () -> Bool = { false }
 
         /// This app has no Edit menu: without this ⌘V dies with a beep — and a
         /// dictation (Walkie Talkie, Wispr Flow) arrives as a synthetic ⌘V.
@@ -654,6 +657,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
                 return super.performKeyEquivalent(with: event)
             }
             if key.count == 1, !mods.contains(.shift), let digit = Int(key), onCommandDigit(digit) { return true }
+            if key == "\r" || key == "\u{3}", !mods.contains(.shift), onCommandReturn() { return true }
             let action: Selector?
             switch key {
             case "v": action = #selector(NSText.paste(_:))
@@ -734,7 +738,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var notesOff = false            // …and its "nonotes" state
     private var placement = SearchPlacement(x: 0, top: 0, room: 2000)
     private var closedAt = Date.distantPast
-    var onPickSlide: (SlideHit) -> Void = { _ in }
+    /// The slide picked, and `present`: ⌘Return / ⌘click → a slide show from it.
+    var onPickSlide: (SlideHit, Bool) -> Void = { _, _ in }
 
     /// `plain`: no glass (the off-screen render — glass is composited by the
     /// window server and does not come out of `cacheDisplay`).
@@ -829,6 +834,11 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         }
         topIcon.frame.origin.x = right - 2 - topIcon.frame.width
         panel.onCommandDigit = { [weak self] digit in self?.pressed(digit: digit) ?? false }
+        panel.onCommandReturn = { [weak self] in
+            guard let self, let selection = self.results.selection else { return false }
+            self.pick(selection, present: true)
+            return true
+        }
         header.addSubview(glyph)
         header.addSubview(field)
         separator.wantsLayer = true
@@ -864,7 +874,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
 
-        results.onPick = { [weak self] picked in self?.pick(picked) }
+        results.onPick = { [weak self] picked, present in self?.pick(picked, present: present) }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) {
             [weak self] _ in self?.close(why: "lost the keyboard")
         }
@@ -958,6 +968,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             }
         case .close: close(why: source)
         case .pick: if isOpen, let selection = results.selection { pick(selection) }   // Return, without the key
+        case .present: if isOpen, let selection = results.selection { pick(selection, present: true) }   // ⌘Return
         case .state: break
         }
     }
@@ -1009,7 +1020,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         overlayInfo("🔍 Victor Search: closed (\(why))")
     }
 
-    private func pick(_ picked: SearchSelection) {
+    /// `present` (⌘Return, ⌘click): a slide starts its slide show; any other row opens as usual.
+    private func pick(_ picked: SearchSelection, present: Bool = false) {
         switch picked {
         case .app(let i):
             guard i < appHits.count else { return }
@@ -1044,8 +1056,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         case .slide(let i):
             guard i < results.slides.count else { return }
             let hit = results.slides[i]
-            close(why: "picked \(hit.caption)")
-            onPickSlide(hit)
+            close(why: "\(present ? "presenting" : "picked") \(hit.caption)")
+            onPickSlide(hit, present)
         }
     }
 

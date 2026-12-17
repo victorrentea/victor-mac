@@ -83,5 +83,5 @@ enum SlideSearch {
     }
 
     /// What the panel can be asked (the key and the HTTP hook).
-    enum Action: String { case toggle, open, close, state, pick }
+    enum Action: String { case toggle, open, close, state, pick, present }
 }

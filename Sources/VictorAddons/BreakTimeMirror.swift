@@ -60,6 +60,7 @@ final class BreakTimeMirror {
 
     private func tick() {
         let state = breakState()
+        VoiceMeter.shared.setOnBreak(state != nil)   // ☕ freezes the effects' voice ceiling
         onBreakTick?(state.map { (remaining: $0.remaining, paused: $0.paused) })
         guard let state else { return removeAll() }
 

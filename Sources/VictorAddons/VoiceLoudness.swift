@@ -209,6 +209,13 @@ struct VoiceStats {
         speech.count >= Self.minSpeechSamples ? Self.percentile(speech.map(\.m), 95) : nil
     }
 
+    /// ☕ Drops the speech heard since `t`: what the mic picks up during a break
+    /// (people chatting across the room, a coffee machine) is not Victor's
+    /// voice, and must not become his `normal`, `top` or the next `liveRef`.
+    mutating func forgetSpeech(since t: TimeInterval) {
+        speech.removeAll { $0.t >= t }
+    }
+
     /// Median speech level over the last 30 s, at `now`; nil under 2 s of it.
     func liveRef(now: TimeInterval) -> Double? {
         let recent = speech.filter { now - $0.t <= Self.refWindow }.map(\.m)
@@ -235,14 +242,22 @@ struct VoiceStats {
 /// they should until Victor has spoken for two seconds). Once he has spoken
 /// in this share, a pause keeps the last measured value: silence is not a
 /// quieter voice.
+///
+/// **☕ During a break the reference is frozen** at the value it had when the
+/// break began, and it wins over everything else. Ten minutes of a room on a
+/// break are murmurs the speech gate adapts to and counts as speech, so the
+/// "voice" sank to −43…−52 LUFS and the break-over gong came out 35–44 dB under
+/// (2026-12-17, *"gongul e redus la volum foarte mic"*).
 enum VoiceRefPolicy {
     static let defaultRef = -23.0
     static let previousMaxAge: TimeInterval = 2 * 3600
 
-    enum Source: String { case live, held, previous, defaultValue = "default" }
+    enum Source: String { case live, held, previous, defaultValue = "default", breakFrozen = "break" }
 
     static func resolve(live: Double?, heldThisShare: Double?,
-                        previous: (value: Double, at: Date)?, now: Date) -> (value: Double, source: Source) {
+                        previous: (value: Double, at: Date)?, now: Date,
+                        frozenForBreak: Double? = nil) -> (value: Double, source: Source) {
+        if let frozenForBreak { return (frozenForBreak, .breakFrozen) }
         if let live { return (live, .live) }
         if let heldThisShare { return (heldThisShare, .held) }
         if let previous, now.timeIntervalSince(previous.at) <= previousMaxAge, now >= previous.at {

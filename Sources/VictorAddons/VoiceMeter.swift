@@ -67,6 +67,9 @@ final class VoiceMeter {
     private var stats = VoiceStats()
     private var sharing = false
     private var heldThisShare: Double?
+    /// ☕ The reference frozen when a real break began (`setOnBreak`), and when.
+    private var breakRef: Double?
+    private var breakStartedAt: TimeInterval?
     private var device: (name: String, why: String)?
     private var override: String?
     private var lastMeasureAt: Date?
@@ -99,6 +102,29 @@ final class VoiceMeter {
                 publish()
                 pushToEffects()
             }
+        }
+    }
+
+    /// ☕ From `BreakTimeMirror`'s once-a-second tick (main): a real break is on
+    /// screen. Its first second freezes the ceiling's reference at what it was
+    /// then (`VoiceRefPolicy`, frozen); its end drops the "speech" heard during
+    /// it, so the room's murmurs do not become the reference right after either.
+    func setOnBreak(_ on: Bool) {
+        queue.async { [self] in
+            guard on != (breakStartedAt != nil) else { return }
+            let now = Date()
+            if on {
+                breakRef = currentRef(now: now).value
+                breakStartedAt = now.timeIntervalSinceReferenceDate
+                overlayInfo(String(format: "🎙️☕ break: voice ceiling frozen at %.1f LUFS", breakRef ?? .nan))
+            } else {
+                if let since = breakStartedAt { stats.forgetSpeech(since: since) }
+                breakRef = nil
+                breakStartedAt = nil
+                overlayInfo("🎙️☕ break over: voice ceiling follows the voice again")
+            }
+            publish()
+            if sharing { pushToEffects() }
         }
     }
 
@@ -148,7 +174,7 @@ final class VoiceMeter {
             let now = Date()
             stats.add(m, at: now.timeIntervalSinceReferenceDate)
             lastMeasureAt = now
-            if let live = stats.liveRef(now: now.timeIntervalSinceReferenceDate) { heldThisShare = live }
+            if breakStartedAt == nil, let live = stats.liveRef(now: now.timeIntervalSinceReferenceDate) { heldThisShare = live }
             persistRef(force: false)
         }
         publish()
@@ -200,7 +226,8 @@ final class VoiceMeter {
 
     private func currentRef(now: Date) -> (value: Double, source: VoiceRefPolicy.Source) {
         VoiceRefPolicy.resolve(live: stats.liveRef(now: now.timeIntervalSinceReferenceDate),
-                               heldThisShare: heldThisShare, previous: previousRef(), now: now)
+                               heldThisShare: heldThisShare, previous: previousRef(), now: now,
+                               frozenForBreak: breakRef)
     }
 
     private func publish() {
