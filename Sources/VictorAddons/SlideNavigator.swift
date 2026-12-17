@@ -152,17 +152,35 @@ enum SlideNavigator {
             queue.asyncAfter(deadline: .now() + 0.3, execute: step)
         }
         queue.async {
-            guard FileManager.default.fileExists(atPath: path) else { return finish(false, "no such file: \(path)") }
-            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: powerPointBundle) else {
-                return finish(false, "PowerPoint is not installed")
-            }
-            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: powerPointBundle).isEmpty
-            let target = (running ? openName() : nil) ?? path
-            NSWorkspace.shared.open([URL(fileURLWithPath: target)], withApplicationAt: app,
-                                    configuration: NSWorkspace.OpenConfiguration()) { _, error in
-                if let error { overlayError("🔍 slide search: opening \(target): \(error.localizedDescription)") }
-            }
+            guard launch(path: path, finish: finish) else { return }
             step()
+        }
+    }
+
+    /// LaunchServices opens `path` in PowerPoint — under the path PowerPoint
+    /// already has it by, if open, which is what raises its window. False (and
+    /// `finish` called) when there is nothing to open. On `queue`.
+    private static func launch(path: String, finish: (Bool, String) -> Void) -> Bool {
+        guard FileManager.default.fileExists(atPath: path) else { finish(false, "no such file: \(path)"); return false }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: powerPointBundle) else {
+            finish(false, "PowerPoint is not installed"); return false
+        }
+        let running = !NSRunningApplication.runningApplications(withBundleIdentifier: powerPointBundle).isEmpty
+        let names = running ? (AppleScriptRunner.runDetailed(openDecksScript, timeout: 8).output ?? "") : ""
+        let target = SlideSearch.openDeck(names.components(separatedBy: "\n"), matching: path) ?? path
+        NSWorkspace.shared.open([URL(fileURLWithPath: target)], withApplicationAt: app,
+                                configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error { overlayError("🔍 slide search: opening \(target): \(error.localizedDescription)") }
+        }
+        return true
+    }
+
+    /// A deck picked by its name: open (or raised) where it was left, no slide chosen.
+    static func open(path: String, done: @escaping (Bool, String) -> Void) {
+        queue.async {
+            let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            guard launch(path: path, finish: { ok, m in DispatchQueue.main.async { done(ok, m) } }) else { return }
+            DispatchQueue.main.async { done(true, "opened \(name)") }
         }
     }
 }

@@ -682,13 +682,16 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     // The app index: one for every panel, scanned off the main thread.
     private static var apps: [AppEntry] = []
     private static var scanning = false
+    /// The decks found by name (`DeckIndex`), re-read with the apps.
+    private static var decks: [AppEntry] = []
     private static func refreshApps() {
         if apps.isEmpty { apps = AppIndex.scan() }   // the very first open: a few directory listings, ~ms
+        if decks.isEmpty { decks = DeckIndex.scan() }   // one small JSON file
         guard !scanning else { return }
         scanning = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let fresh = AppIndex.scan()
-            DispatchQueue.main.async { apps = fresh; scanning = false }
+            let fresh = AppIndex.scan(), freshDecks = DeckIndex.scan()
+            DispatchQueue.main.async { apps = fresh; decks = freshDecks; scanning = false }
         }
     }
 
@@ -1026,9 +1029,19 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         case .app(let i):
             guard i < appHits.count else { return }
             let app = appHits[i].app
-            close(why: "launching \(app.name)")
             usage.noteLaunch(app.path)
             usage.save(to: Self.usageURL)
+            if DeckIndex.isDeck(app.path) {
+                // A deck: opened where it was left, or (⌘) its slide show from the first slide.
+                close(why: present ? "slide show of a deck" : "opening a deck")
+                let done: (Bool, String) -> Void = { ok, message in
+                    if ok { overlayInfo("🔍 Victor Search: \(message)") } else { overlayError("🔍 Victor Search: \(message)") }
+                }
+                if present { SlideNavigator.goTo(path: app.path, slide: 1, present: true, done: done) }
+                else { SlideNavigator.open(path: app.path, done: done) }
+                return
+            }
+            close(why: "launching \(app.name)")
             let config = NSWorkspace.OpenConfiguration()
             config.activates = true
             NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: app.path), configuration: config) { _, error in
@@ -1182,6 +1195,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         // "Mail index is not built yet" stays through the next keys (no flicker to "Searching…"); an answer replaces it.
         if !(mode == .mail && slideNote == .mailNoIndex) { slideNote = nil }
         appHits = mode == .all ? AppRanker.rank(query: typed, apps: Self.apps, usage: usage, limit: mode.appRows) : []   // apps live in All only
+        // Decks by name, under the apps, above the slides: wherever slides are shown.
+        if mode.shows(.slides) && !slidesOff { appHits += DeckIndex.rank(query: typed, decks: Self.decks, usage: usage) }
         let wantSlides = mode.shows(.slides) && !slidesOff, wantNotes = mode.shows(.notes) && !notesOff
         let wantMail = mode.shows(.mail)
         if !wantSlides { slideHits = [] }

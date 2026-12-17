@@ -114,4 +114,34 @@ final class SlideSearchTests: XCTestCase {
         XCTAssertFalse(short.ok)
         XCTAssertEqual(short.message, "wanted slide 40, landed on 12 of /d.pptx")
     }
+
+    // MARK: Decks by name
+
+    private let manifest = """
+    {"Architecture/Event-Driven Architectures (EDA).pptx": {"size": 1, "mtime": 1},
+     "Architecture/Microservices.pptx": {"size": 1, "mtime": 1},
+     "AI/Agentic Engineering.pptx": {"size": 1, "mtime": 1},
+     "JPA/JPA.pptx": {"size": 1, "mtime": 1}}
+    """.data(using: .utf8)!
+
+    func testTheManifestGivesEveryDeckByNameUnderTheRoot() {
+        let decks = DeckIndex.decks(manifest: manifest, root: "/Drive/Cursuri")
+        XCTAssertEqual(decks.map(\.name), ["AI/Agentic Engineering", "Architecture/Event-Driven Architectures (EDA)",
+                                           "Architecture/Microservices", "JPA/JPA"].map { ($0 as NSString).lastPathComponent })
+        XCTAssertEqual(decks.first?.path, "/Drive/Cursuri/AI/Agentic Engineering.pptx")
+        XCTAssertEqual(DeckIndex.decks(manifest: Data("nope".utf8), root: "/r"), [])
+    }
+
+    func testDecksAreFoundByTheStartOfAWordOrInitialsFromTwoLetters() {
+        let decks = DeckIndex.decks(manifest: manifest, root: "/r")
+        func names(_ q: String) -> [String] { DeckIndex.rank(query: q, decks: decks, usage: AppUsage()).map(\.app.name) }
+        XCTAssertEqual(names("micro"), ["Microservices"])
+        XCTAssertEqual(names("driven"), ["Event-Driven Architectures (EDA)"])
+        XCTAssertEqual(names("eda"), ["Event-Driven Architectures (EDA)"])
+        XCTAssertEqual(names("ae"), ["Agentic Engineering"])           // initials
+        XCTAssertEqual(names("m"), [])                                  // one letter: nothing
+        XCTAssertEqual(names("ervic"), [])                              // inside a word: no
+        XCTAssertTrue(DeckIndex.isDeck("/r/JPA/JPA.pptx"))
+        XCTAssertFalse(DeckIndex.isDeck("/Applications/Microsoft PowerPoint.app"))
+    }
 }

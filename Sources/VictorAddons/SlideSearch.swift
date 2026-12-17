@@ -85,3 +85,46 @@ enum SlideSearch {
     /// What the panel can be asked (the key and the HTTP hook).
     enum Action: String { case toggle, open, close, state, pick, present }
 }
+
+/// 🔍 The decks themselves, found by **name** (2026-12-17, Victor: the deck
+/// titles above the slides). The list is the slide index's own
+/// `~/.slide-search/manifest.json` — every deck the engine knows, keyed by its
+/// path under `Cursuri` — so it is exactly what the slides come from, with the
+/// same folders left out. Rows are `AppEntry`s (name = the deck's name, path =
+/// the .pptx), drawn and ranked like apps, under them.
+enum DeckIndex {
+    static var manifestURL: URL { URL(fileURLWithPath: NSHomeDirectory() + "/.slide-search/manifest.json") }
+    static let maxRows = 3
+
+    /// `Cursuri` in the Google Drive mount; the account's folder name is found, not written down.
+    static func root(fileManager fm: FileManager = .default) -> String? {
+        let cloud = NSHomeDirectory() + "/Library/CloudStorage"
+        let drives = ((try? fm.contentsOfDirectory(atPath: cloud)) ?? []).filter { $0.hasPrefix("GoogleDrive-") }.sorted()
+        return drives.map { "\(cloud)/\($0)/My Drive/Cursuri" }.first { fm.fileExists(atPath: $0) }
+    }
+
+    /// The decks of a manifest (`{"AI/AI.pptx": {…}, …}`) under `root`.
+    static func decks(manifest: Data, root: String) -> [AppEntry] {
+        guard let object = try? JSONSerialization.jsonObject(with: manifest) as? [String: Any] else { return [] }
+        return object.keys.sorted().map { rel in
+            AppEntry(name: ((rel as NSString).lastPathComponent as NSString).deletingPathExtension,
+                     path: (root as NSString).appendingPathComponent(rel))
+        }
+    }
+
+    static func scan() -> [AppEntry] {
+        guard let root = root(), let data = try? Data(contentsOf: manifestURL) else { return [] }
+        return decks(manifest: data, root: root)
+    }
+
+    /// From two characters, and only the sure matches (start of the name or of
+    /// a word, initials): "contains" and the guesses would list half the decks.
+    static func rank(query: String, decks: [AppEntry], usage: AppUsage, limit: Int = maxRows) -> [AppHit] {
+        guard query.trimmingCharacters(in: .whitespaces).count >= SlideSearch.minQueryLength else { return [] }
+        return AppRanker.rank(query: query, apps: decks, usage: usage, limit: .max)
+            .filter { $0.match <= .initials }
+            .prefix(limit).map { $0 }
+    }
+
+    static func isDeck(_ path: String) -> Bool { path.lowercased().hasSuffix(".pptx") }
+}
