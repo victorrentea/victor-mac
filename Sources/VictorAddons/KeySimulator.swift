@@ -95,6 +95,8 @@ enum KeySimulator {
     static func cmdC() { chord(0x08, modifier: VK_COMMAND, flag: .maskCommand) }
     static func cmdA() { chord(0x00, modifier: VK_COMMAND, flag: .maskCommand) }
     static func cmdZ() { chord(0x06, modifier: VK_COMMAND, flag: .maskCommand) }
+    /// ⌘Return — PowerPoint's "play from current slide" (🔍 Victor Search's ⌘-pick).
+    static func cmdReturn() { chord(0x24, modifier: VK_COMMAND, flag: .maskCommand) }
 
     /// Cmd+= — terminal "Bigger" (increase font size). Key 0x18 = kVK_ANSI_Equal.
     static func zoomBigger()  { chord(0x18, modifier: VK_COMMAND, flag: .maskCommand) }

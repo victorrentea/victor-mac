@@ -61,42 +61,62 @@ enum SlideNavigator {
         """
     }
 
-    /// ⌘-pick: a slide show of that deck, starting on that slide. `go to slide`
-    /// on a running show's view answers -50 (measured 2026-12-17), so the show is
-    /// started there instead: the range set to that slide…the end, run, and the
-    /// deck's own settings put back at once (they are saved in the file). Returns
-    /// the slide the show is on.
-    static func presentScript(deck: String, slide: Int) -> String {
-        """
-        with timeout of 15 seconds
+    /// ⌘-pick, step 1: PowerPoint to the front, answering which deck is active.
+    /// The show is then started by **his own ⌘Return** (`KeySimulator.cmdReturn`),
+    /// not by AppleScript: `run slide show` (used until 2026-12-17) put the show
+    /// on the screen above, mirrored, unlike the show he starts by hand — the
+    /// keystroke gets PowerPoint's own placement (Presenter View and all).
+    static let frontDeckScript = """
+        with timeout of 5 seconds
           tell application "Microsoft PowerPoint"
-            repeat with i from 1 to count of document windows
-              set vWin to document window i
-              if full name of presentation of vWin is \(quoted(deck)) then
-                set vPres to presentation of vWin
-                set vSlide to \(slide)
-                set vCount to count of slides of vPres
-                if vSlide > vCount then set vSlide to vCount
-                set vSet to slide show settings of vPres
-                set vRange to range type of vSet
-                set vFrom to starting slide of vSet
-                set vTo to ending slide of vSet
-                set range type of vSet to slide show range
-                set starting slide of vSet to vSlide
-                set ending slide of vSet to vCount
-                set vShow to run slide show vSet
-                try
-                  set starting slide of vSet to vFrom
-                  set ending slide of vSet to vTo
-                  set range type of vSet to vRange
-                end try
-                return (slide index of slide of slideshow view of vShow) as text
-              end if
-            end repeat
-            return "no window"
+            activate
+            return full name of active presentation
           end tell
         end timeout
         """
+
+    /// ⌘-pick, step 2: the slide the running show is on, or nothing yet.
+    static let showSlideScript = """
+        with timeout of 5 seconds
+          tell application "Microsoft PowerPoint"
+            if (count of slide show windows) is 0 then return "none"
+            return (slide index of slide of slideshow view of slide show window 1) as text
+          end tell
+        end timeout
+        """
+
+    /// ⌘-pick on a deck already at `slide` in normal view: once it is the active
+    /// deck of a frontmost PowerPoint and no key is held (he is still on the ⌘ of
+    /// ⌘Return), press ⌘Return — PowerPoint's "play from current slide" — and
+    /// read back where the show is.
+    private static func presentByKeystroke(deck: String, slide: Int,
+                                           finish: @escaping (Bool, String) -> Void) {
+        let deadline = Date().addingTimeInterval(5)
+        var front = false
+        while Date() < deadline {
+            let active = AppleScriptRunner.runDetailed(frontDeckScript, timeout: 6).output ?? ""
+            let frontmost = DispatchQueue.main.sync {
+                NSWorkspace.shared.frontmostApplication?.bundleIdentifier == powerPointBundle
+            }
+            if frontmost && active == deck { front = true; break }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        guard front else { return finish(false, "slide show of \(deck) not started: PowerPoint did not come to the front on it") }
+        KeySimulator.waitForModifiersReleased(timeout: 3)
+        Thread.sleep(forTimeInterval: 0.15)
+        KeySimulator.cmdReturn()
+        let showDeadline = Date().addingTimeInterval(8)
+        var last = "no slide show window"
+        while Date() < showDeadline {
+            Thread.sleep(forTimeInterval: 0.3)
+            let r = AppleScriptRunner.runDetailed(showSlideScript, timeout: 6)
+            if let shown = r.output.flatMap({ Int($0) }) {
+                let v = verdict(landed: shown, wanted: slide, deck: deck)
+                return finish(v.ok, "slide show " + v.message)
+            }
+            last = [r.error, r.output].compactMap { $0 }.first { !$0.isEmpty } ?? last
+        }
+        finish(false, "slide show of \(deck) not started after ⌘Return: \(last)")
     }
 
     /// What the read-back says about the jump.
@@ -107,7 +127,7 @@ enum SlideNavigator {
 
     /// Opens the deck at `path` and shows slide `slide` (1-based). Waits for the
     /// deck to load (60 s at most), in short steps on its own queue.
-    /// `present`: then a slide show from that slide (`presentScript`).
+    /// `present`: then a slide show from that slide, by ⌘Return (`presentByKeystroke`).
     /// `done(landed, message)` on the main queue: landed on that slide?
     static func goTo(path: String, slide: Int, present: Bool = false, done: @escaping (Bool, String) -> Void) {
         func finish(_ ok: Bool, _ message: String) { DispatchQueue.main.async { done(ok, message) } }
@@ -123,13 +143,8 @@ enum SlideNavigator {
                 if let at = r.output.flatMap({ Int($0) }) {
                     let v = verdict(landed: at, wanted: slide, deck: name)
                     guard present else { return finish(v.ok, v.message) }
-                    let show = AppleScriptRunner.runDetailed(presentScript(deck: name, slide: slide), timeout: 17)
-                    guard let shown = show.output.flatMap({ Int($0) }) else {
-                        let why = [show.error, show.output].compactMap { $0 }.first { !$0.isEmpty } ?? "no answer"
-                        return finish(false, "slide show of \(name) not started: \(why)")
-                    }
-                    let s = verdict(landed: shown, wanted: slide, deck: name)
-                    return finish(s.ok, "slide show " + s.message)
+                    guard v.ok else { return finish(false, v.message) }
+                    return presentByKeystroke(deck: name, slide: slide, finish: finish)
                 }
                 last = [r.error, r.output].compactMap { $0 }.first { !$0.isEmpty } ?? last
             }
