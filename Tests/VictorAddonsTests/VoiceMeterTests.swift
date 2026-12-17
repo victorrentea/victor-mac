@@ -181,6 +181,30 @@ final class VoiceStatsTests: XCTestCase {
         XCTAssertEqual(old.value, -23)
         XCTAssertEqual(old.source, .defaultValue)
     }
+
+    /// ☕ 2026-12-17: the break's room murmurs read as a −43 LUFS "voice" and
+    /// the gong came out 35 dB under. A frozen break value beats even a live one.
+    func testABreakFreezesTheRefEvenOverALiveReading() {
+        let r = VoiceRefPolicy.resolve(live: -45, heldThisShare: -44, previous: nil, now: Date(), frozenForBreak: -21)
+        XCTAssertEqual(r.value, -21)
+        XCTAssertEqual(r.source, .breakFrozen)
+        XCTAssertEqual(r.source.rawValue, "break")
+    }
+
+    /// What the mic heard during the break leaves no trace in the voice once it ends.
+    func testForgetSpeechDropsTheBreaksMurmursOnly() {
+        var s = VoiceStats()
+        var t: TimeInterval = 0
+        func feed(_ m: Double, _ seconds: Double) {
+            for _ in 0..<Int(seconds * 4) { s.add(m, at: t); t += 0.25 }
+        }
+        feed(-60, 20); feed(-20, 20)                 // room, then Victor talking at −20
+        let breakStart = t
+        feed(-60, 5); feed(-45, 20)                  // break: murmurs the gate takes for speech
+        XCTAssertLessThan(s.liveRef(now: t)!, -30)
+        s.forgetSpeech(since: breakStart)
+        XCTAssertEqual(s.normal!, -20, accuracy: 0.01)
+    }
 }
 
 final class VoiceDevicePickTests: XCTestCase {
