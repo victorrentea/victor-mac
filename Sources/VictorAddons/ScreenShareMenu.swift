@@ -106,6 +106,8 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     var onFaceShadowMode: (() -> Void)?
     /// 💬 Call captions ticked/unticked (`CallCaptions`).
     var onToggleCallCaptions: (() -> Void)?
+    /// 💬 Local / ElevenLabs picked.
+    var onPickCallCaptionsEngine: ((CallCaptions.Engine) -> Void)?
     /// 🕰️ The participants' clock row was ticked/unticked: show or hide it now.
     var onToggleParticipantClock: (() -> Void)?
     /// Whether Zoom/Teams is sharing right now (`MeetingShareWatch.isSharing`).
@@ -329,7 +331,19 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
             tip: "When a Zoom screen share starts, run 🎥 Layout Zoom by itself: meeting left, Participants over Chat right, on the monitor above the Retina.")
         add(MenuBarManager.ticked(Self.callCaptionsTitle, CallCaptions.isEnabled),
             icon: MenuBarManager.emojiIcon("💬"), action: #selector(toggleCallCaptionsAction),
-            tip: "Live captions of what the participants say, read off Zoom's/Teams' own audio (never your voice), transcribed on this Mac. Small in the Retina's bottom-right corner and left out of the share; rest the pointer on it and it grows, and the share shows it.")
+            tip: "Live captions of what the participants say, read off Zoom's/Teams' own audio (never your voice). Small at the bottom of the Retina and left out of the share; rest the pointer on it to read it, click it to make it big and shared.")
+        // Which engine writes them (2026-12-18): two indented rows, the chosen one ticked.
+        for engine in CallCaptions.Engine.allCases {
+            let title = engine == .local ? "Local — on this Mac, free, English only"
+                : String(format: "ElevenLabs — ~$%.2f/h, en + ro", LiveCaptionsStream.dollarsPerHour)
+            let row = add(MenuBarManager.ticked(title, CallCaptions.engineChoice == engine),
+                          icon: MenuBarManager.emojiIcon(engine == .local ? "💻" : "☁️"), action: #selector(pickCallCaptionsEngineAction(_:)),
+                          tip: engine == .local
+                            ? "Apple's on-device transcriber: nothing leaves the Mac, but it often gets the words wrong."
+                            : "ElevenLabs Scribe v2 Realtime, the same socket as 🎬 Live subtitles, fed the call's audio — far better words, billed per hour of call audio.")
+            row.indentationLevel = 1
+            row.representedObject = engine.rawValue
+        }
         add(MenuBarManager.ticked(Self.faceShadowTitle, FaceShadowSettings.mode != .off),
             icon: MenuBarManager.emojiIcon("👤"), action: #selector(toggleFaceShadowAction),
             tip: "While Zoom shares the Retina, a faint 20% silhouette of you on the Retina, exactly where the room sees you cut out over your screen. Only you see it.")
@@ -443,6 +457,10 @@ final class ScreenShareMenu: NSObject, NSMenuDelegate {
     }
     @objc private func toggleZoomAudioMaxAction() { ZoomAudioMaxSettings.isEnabled.toggle() }
     @objc private func toggleCallCaptionsAction() { onToggleCallCaptions?() }
+    @objc private func pickCallCaptionsEngineAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let engine = CallCaptions.Engine(rawValue: raw) else { return }
+        onPickCallCaptionsEngine?(engine)
+    }
     @objc private func toggleAutoLayoutZoomAction() { ZoomAutoLayoutSettings.isEnabled.toggle() }
     @objc private func toggleTeamsShareSoundAction() { TeamsShareSoundSettings.isEnabled.toggle() }
     /// Acts on the tick: a capped Retina is given back now.

@@ -2244,6 +2244,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             return (self?.callAudioTap as? CallAudioTap)?.isTapping ?? false
         }
         screenShareMenu.onToggleCallCaptions = { [weak self] in self?.callCaptions.toggle() }
+        screenShareMenu.onPickCallCaptionsEngine = { [weak self] engine in self?.callCaptions.setEngine(engine) }
         callCaptions.restore()
 
         // 📡🎙️ While Victor screen-shares in Zoom or Teams, measure his voice on
@@ -3450,6 +3451,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // A take cut by a quit must still be a playable file.
         VoiceRecorder.shared.stopAndWait()
         liveCaptions.shutdown()
+        callCaptions.shutdown()
         retinaCap.restore()
         retinaShareRes.restore()
         // Without this app nobody takes ⌥+scroll: give it back to the magnifier.

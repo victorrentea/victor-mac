@@ -167,6 +167,20 @@ Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the partici
   callCaptionsLocale en-GB` changes the English variant. The model downloaded itself in < 1 s the
   first time (`AssetInventory`). Measured with a 16 s `say` clip fed at real time: words on screen
   ~1–2 s after they were spoken, the text nearly verbatim ("second" came out "2nd").
+- **Or ElevenLabs, by choice (2026-12-18).** Victor: *"modelul local … nu transcrie corect. Aș vrea să-mi
+  pot alege și ElevenLabs, că plătesc"*. Two indented rows under the 📡 tick, **💻 Local** (default) and
+  **☁️ ElevenLabs**, `UserDefaults` `callCaptionsEngine` = `local|elevenlabs`; switching while on restarts
+  the captions. ElevenLabs is **🎬's own `LiveCaptionsStream`** (the Walkie Talkie port: Scribe v2
+  Realtime, en+ro pinned, keyterms, batch correction with diarization), built with `source: .fed`: no
+  microphone, the tap's 16 kHz floats go in through `feed(_:)`. Its `onSegments` gives each committed
+  segment apart, and `CallCaptionsText.feed` starts a line at each one (a commit is 1.5 s of silence) and
+  at each new voice a correction found. **The socket is opened by the audio, not by the tick**: between
+  calls the tap delivers nothing and the server would close an idle socket, so the first samples open
+  it (what is heard meanwhile is kept, ≤ 10 s, and sent first), and a close just waits for the next
+  samples, at most one try every 10 s. Over the text, small and grey, **`(ElevenLabs)` / `(Local)`**
+  (`TickerView.label`, in a 13 pt `headroom` strip above the first line). Checked live on a call the
+  same day: `status` `listening`, the participants' words on the pill. `/test/call-captions?engine=`
+  switches; the state route says `engine`, `running`, `tag`.
 - **View: `CallCaptionsPill`**, third shape (2026-12-16), on the **Retina's bottom edge, left of the
   camera** (the screen that is shared). Victor: *"put a break when they stop talking …
   otherwise what they said a while ago stays on the screen for too long … the same spirit"* as Walkie's

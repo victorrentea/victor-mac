@@ -59,7 +59,8 @@ final class CallCaptionsTextTests: XCTestCase {
         typealias P = CallCaptionsPill
         XCTAssertLessThanOrEqual(1728 * P.smallSpot.centre + P.canvas.width / 2, 1170)
         XCTAssertLessThanOrEqual(1728 * (P.bigSpot.centre + P.bigWidth / 2), 1170)
-        XCTAssertEqual(P.canvas.height * 1728 * P.bigWidth / P.canvas.width, 112, accuracy: 4)
+        // The engine label's strip above the text is not part of the box he drew.
+        XCTAssertEqual((P.canvas.height - P.style.headroom) * 1728 * P.bigWidth / P.canvas.width, 112, accuracy: 4)
     }
 
     // MARK: - The lines on screen
@@ -134,5 +135,29 @@ final class CallCaptionsTextTests: XCTestCase {
     func testAGrowingLastWordIsNotACorrection() {
         XCTAssertEqual(LiveCaptionBand.TickerView.align(["the", "mod"], ["the", "module"], growing: true).count, 2)
         XCTAssertEqual(LiveCaptionBand.TickerView.align(["the", "mod"], ["the", "module"]).count, 1)
+    }
+
+    // MARK: - ElevenLabs segments
+
+    func testEachSegmentAndThePartialStartALine() {
+        let f = CallCaptionsText.feed(segments: ["Hello there.", "How are you?"], voices: [[], []],
+                                      partial: "I am", dropped: 0)
+        XCTAssertEqual(f.words.map(\.text), ["Hello", "there.", "How", "are", "you?", "I", "am"])
+        XCTAssertEqual(f.committed, 5)
+        XCTAssertEqual(f.words.indices.filter { f.words[$0].afterPause }, [2, 5])
+    }
+
+    func testANewVoiceInsideACorrectedSegmentStartsALine() {
+        let f = CallCaptionsText.feed(segments: ["yes I agree no wait"], voices: [[3]], partial: "", dropped: 7)
+        XCTAssertEqual(f.words.indices.filter { f.words[$0].afterPause }, [3])
+        XCTAssertEqual(f.base, 7)
+        XCTAssertEqual(f.committed, 5)
+    }
+
+    func testNothingYet() {
+        let f = CallCaptionsText.feed(segments: [], voices: [], partial: "so", dropped: 0)
+        XCTAssertEqual(f.words.map(\.text), ["so"])
+        XCTAssertFalse(f.words[0].afterPause)
+        XCTAssertEqual(f.committed, 0)
     }
 }

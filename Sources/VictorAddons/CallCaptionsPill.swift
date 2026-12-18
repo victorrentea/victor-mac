@@ -41,6 +41,8 @@ final class CallCaptionsPill {
         s.readMin = 2
         s.readPerWord = 0.5
         s.conversation = true
+        // The engine's name above the text (2026-12-18).
+        s.headroom = 13
         return s
     }()
     static let canvas = NSSize(width: 728, height: style.height.rounded(.up))
@@ -69,6 +71,11 @@ final class CallCaptionsPill {
     private var link: Any?
     private var lastTick: CFTimeInterval = 0
     private(set) var screen: NSScreen?
+    /// `(ElevenLabs)` / `(Local)`, small above the lines.
+    var tag: String? {
+        get { view.label }
+        set { view.label = newValue; view.needsDisplay = true }
+    }
     private var base = 0
     /// 0 small … 1 big, eased.
     private var growth: CGFloat = 0

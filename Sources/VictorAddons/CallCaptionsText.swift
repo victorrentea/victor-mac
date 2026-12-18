@@ -83,6 +83,25 @@ enum CallCaptionsText {
             return Word(text: w.text, end: w.end, afterPause: paused)
         }
     }
+
+    /// **ElevenLabs' segments → the pill's feed** (2026-12-18). Each committed
+    /// segment ended on 1.5 s of silence, so the next one starts a line, as does
+    /// a new voice the correction's diarization found inside a segment; the open
+    /// segment starts one too. `dropped` words left the head of the stream.
+    static func feed(segments: [String], voices: [[Int]], partial: String, dropped: Int) -> Feed {
+        var words: [Word] = []
+        for (i, segment) in segments.enumerated() {
+            let starts = Set(i < voices.count ? voices[i] : [])
+            for (k, w) in segment.split(whereSeparator: { $0.isWhitespace }).enumerated() {
+                words.append(Word(text: String(w), afterPause: (k == 0 && !words.isEmpty) || starts.contains(k)))
+            }
+        }
+        let committed = words.count
+        for (k, w) in partial.split(whereSeparator: { $0.isWhitespace }).enumerated() {
+            words.append(Word(text: String(w), afterPause: k == 0 && !words.isEmpty))
+        }
+        return Feed(base: dropped, words: words, committed: committed)
+    }
 }
 
 /// Finds where the call went quiet, on the clock of the audio fed so far.

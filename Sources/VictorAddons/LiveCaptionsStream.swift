@@ -34,6 +34,28 @@ import Foundation
 /// not look like a fact.
 final class LiveCaptionsStream: NSObject {
 
+    /// **Where the audio comes from** (2026-12-18). `.microphone` is 🎬 Live
+    /// subtitles: the system default input, opened here. `.fed` is 💬 Captions
+    /// of the participants on ElevenLabs: nothing is opened, the caller pushes
+    /// 16 kHz mono floats off Zoom's/Teams' tap through `feed(_:)`.
+    enum Source { case microphone, fed }
+    let source: Source
+    /// For the log lines, so the two streams can be told apart.
+    private let tag: String
+
+    init(source: Source = .microphone) {
+        self.source = source
+        tag = source == .fed ? "CallCaptions/ElevenLabs" : "LiveCaptions"
+        super.init()
+    }
+
+    /// Every committed segment as its own string, and the open one — for
+    /// `CallCaptions`, which starts a line at each segment (a commit is 1.5 s
+    /// of silence: someone stopped talking). Main queue, beside `onText`.
+    /// `voices`: per segment, the word indices where a new voice begins (a
+    /// corrected span only); `dropped`: words trimmed off the head so far.
+    var onSegments: ((_ segments: [String], _ voices: [[Int]], _ partial: String, _ dropped: Int) -> Void)?
+
     /// `scribe_v2_realtime`, the only model on this endpoint today.
     private static let model = "scribe_v2_realtime"
 
@@ -228,6 +250,8 @@ final class LiveCaptionsStream: NSObject {
     /// a corrected segment has any (the live socket does not diarize).
     private var voices: [[Int]] = []
     private var trimmed = 0
+    /// Words in the segments `trim` dropped, for `onSegments`.
+    private var droppedWords = 0
     private var partial = ""
     private var correctedSegments = 0
     /// Audio from the last cut on (the head before it is dropped): 16 kHz mono
@@ -273,11 +297,11 @@ final class LiveCaptionsStream: NSObject {
         textQueue.sync {
             self.key = key
             self.keytermCount = terms.count
-            self.segments = []; self.voices = []; self.trimmed = 0; self.partial = ""
+            self.segments = []; self.voices = []; self.trimmed = 0; self.droppedWords = 0; self.partial = ""
             self.correctedSegments = 0; self.pcm = Data(); self.correcting = false
             self.correctionHoldUntil = .distantPast
         }
-        overlayInfo("LiveCaptions: languages \(langs.joined(separator: "+")), \(terms.count) keyterms, commit after \(Self.vadSilence) s, corrected by \(Self.batchModel)")
+        overlayInfo("\(tag): languages \(langs.joined(separator: "+")), \(terms.count) keyterms, commit after \(Self.vadSilence) s, corrected by \(Self.batchModel)")
         var request = URLRequest(url: components.url!)
         request.setValue(key, forHTTPHeaderField: "xi-api-key")
 
@@ -305,6 +329,12 @@ final class LiveCaptionsStream: NSObject {
         // session** rather than one reused across start/stop cycles, and a
         // `shutdown` that does not ask a dying process to close an audio device
         // politely.
+        if source == .fed {
+            running = true
+            deviceName = "Zoom/Teams"
+            overlayInfo("\(tag): streaming the call's audio to \(Self.model)")
+            return done(nil)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return done("gone") }
             if let why = self.startMicrophone() {
@@ -445,6 +475,18 @@ final class LiveCaptionsStream: NSObject {
         let chunk = channel[0].withMemoryRebound(to: UInt8.self, capacity: bytes) {
             Data(bytes: $0, count: bytes)
         }
+        push(chunk)
+    }
+
+    /// `.fed` only, any thread: 16 kHz mono floats (the call tap's own format).
+    func feed(_ samples: [Float]) {
+        guard source == .fed, running, !samples.isEmpty else { return }
+        var ints = samples.map { Int16(max(-1, min(1, $0)) * 32767) }
+        push(Data(bytes: &ints, count: ints.count * MemoryLayout<Int16>.size))
+    }
+
+    /// 16 kHz mono int16 → the wire in `chunkSeconds` pieces, and the correction's copy.
+    private func push(_ chunk: Data) {
         let full = Int(Self.chunkSeconds * Self.wireFormat.sampleRate) * MemoryLayout<Int16>.size
 
         lock.lock()
@@ -526,7 +568,7 @@ final class LiveCaptionsStream: NSObject {
                 self.correctIfDue()
             }
         case "session_started":
-            overlayInfo("LiveCaptions: session \(json["session_id"] as? String ?? "?")")
+            overlayInfo("\(tag): session \(json["session_id"] as? String ?? "?")")
         default:
             // Every error type they define ends in `_error`, and all of them
             // mean the same thing here: the captions are over and Victor has to
@@ -548,7 +590,11 @@ final class LiveCaptionsStream: NSObject {
             speakers += starts.map { $0 + offset }
             offset += segment.split(whereSeparator: { $0.isWhitespace }).count
         }
-        DispatchQueue.main.async { [weak self] in self?.onText?(committed, partial, gentle, speakers) }
+        let segments = self.segments, voices = self.voices, dropped = droppedWords
+        DispatchQueue.main.async { [weak self] in
+            self?.onText?(committed, partial, gentle, speakers)
+            self?.onSegments?(segments, voices, partial, dropped)
+        }
     }
 
     /// Drops whole segments off the head while the rest still holds
@@ -559,7 +605,9 @@ final class LiveCaptionsStream: NSObject {
         var total = segments.reduce(0) { $0 + words($1) }
         while segments.count > 1, total - words(segments[0]) >= Self.keepWords,
               correctedSegments > 0 || total >= 2 * Self.keepWords {
-            total -= words(segments.removeFirst())
+            let gone = words(segments.removeFirst())
+            total -= gone
+            droppedWords += gone
             voices.removeFirst()
             trimmed += 1
             correctedSegments = max(0, correctedSegments - 1)

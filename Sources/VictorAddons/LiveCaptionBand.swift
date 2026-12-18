@@ -389,12 +389,14 @@ final class LiveCaptionBand {
         /// that rolled out; a last word still growing ("mod" → "module") is the
         /// same word, not a correction.
         var conversation = false
+        /// Room above the first line for `TickerView.label` (the pill's engine label).
+        var headroom: CGFloat = 0
         func readTime(words: Int) -> CFTimeInterval { max(readMin, readPerWord * Double(words)) }
         var font: NSFont { .systemFont(ofSize: fontSize, weight: LiveCaptionBand.fontWeight) }
         var lineHeight: CGFloat { NSAttributedString(string: "Ag", attributes: [.font: font]).size().height }
         var linePitch: CGFloat { (lineHeight + 3).rounded(.up) }
         var height: CGFloat {
-            LiveCaptionBand.padTop + CGFloat(maxLines - 1) * linePitch + lineHeight + LiveCaptionBand.padBottom
+            headroom + LiveCaptionBand.padTop + CGFloat(maxLines - 1) * linePitch + lineHeight + LiveCaptionBand.padBottom
         }
     }
 
@@ -417,6 +419,9 @@ final class LiveCaptionBand {
         var onClick: (() -> Void)?
         /// Starts as the style's; the pill blackens it when big.
         var backdropColour: NSColor
+        /// A small grey word just above the backdrop's top-left corner (the
+        /// pill's `(ElevenLabs)` / `(Local)`), shown with the backdrop.
+        var label: String?
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { onClick?() }
 
@@ -1251,7 +1256,7 @@ final class LiveCaptionBand {
         /// The y a line in `slot` is drawn at (0 is the top slot; a negative
         /// slot is above the band, rolling out).
         private func y(forSlot slot: CGFloat) -> CGFloat {
-            area.height - LiveCaptionBand.padTop - lineHeight - slot * linePitch
+            area.height - style.headroom - LiveCaptionBand.padTop - lineHeight - slot * linePitch
         }
 
         private(set) var drawMs: Double = 0
@@ -1267,6 +1272,15 @@ final class LiveCaptionBand {
                 backdropColour.withAlphaComponent(backdropColour.alphaComponent * backdropAlpha).setFill()
                 NSBezierPath(roundedRect: backdrop, xRadius: LiveCaptionBand.backdropRadius,
                              yRadius: LiveCaptionBand.backdropRadius).fill()
+                if let label {
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .medium),
+                        .foregroundColor: NSColor(calibratedWhite: 1, alpha: 0.7 * backdropAlpha),
+                        .shadow: { let s = NSShadow(); s.shadowBlurRadius = 2; s.shadowColor = .black; return s }(),
+                    ]
+                    NSAttributedString(string: label, attributes: attrs)
+                        .draw(at: NSPoint(x: backdrop.minX + LiveCaptionBand.backdropRadius, y: backdrop.maxY + 1))
+                }
             }
             // The lines rolling out: a snapshot, fading as they cross the top.
             for l in leaving {
