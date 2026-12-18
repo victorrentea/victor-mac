@@ -422,6 +422,9 @@ final class LiveCaptionBand {
         /// A small grey word just above the backdrop's top-left corner (the
         /// pill's `(ElevenLabs)` / `(Local)`), shown with the backdrop.
         var label: String?
+        /// Where the label's centre goes, in canvas points (the pill puts it under the
+        /// screen's middle); nil: at the backdrop's top-left corner.
+        var labelCentreX: CGFloat?
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) { onClick?() }
 
@@ -1278,8 +1281,10 @@ final class LiveCaptionBand {
                         .foregroundColor: NSColor(calibratedWhite: 1, alpha: 0.7 * backdropAlpha),
                         .shadow: { let s = NSShadow(); s.shadowBlurRadius = 2; s.shadowColor = .black; return s }(),
                     ]
-                    NSAttributedString(string: label, attributes: attrs)
-                        .draw(at: NSPoint(x: backdrop.minX + LiveCaptionBand.backdropRadius, y: backdrop.maxY + 1))
+                    let text = NSAttributedString(string: label, attributes: attrs)
+                    let x = labelCentreX.map { $0 - text.size().width / 2 }
+                        ?? backdrop.minX + LiveCaptionBand.backdropRadius
+                    text.draw(at: NSPoint(x: x, y: backdrop.maxY + 1))
                 }
             }
             // The lines rolling out: a snapshot, fading as they cross the top.

@@ -178,7 +178,8 @@ Teams decât dacă le fac mari"*. A tick in 📡 (**💬 Captions of the partici
   calls the tap delivers nothing and the server would close an idle socket, so the first samples open
   it (what is heard meanwhile is kept, ≤ 10 s, and sent first), and a close just waits for the next
   samples, at most one try every 10 s. Over the text, small and grey, **`(ElevenLabs)` / `(Local)`**
-  (`TickerView.label`, in a 13 pt `headroom` strip above the first line). Checked live on a call the
+  (`TickerView.label`, in a 13 pt `headroom` strip above the first line), **centred exactly on the
+  screen's middle** (`labelCentreX`, Victor the same day), not on the text. Checked live on a call the
   same day: `status` `listening`, the participants' words on the pill. `/test/call-captions?engine=`
   switches; the state route says `engine`, `running`, `tag`.
 - **View: `CallCaptionsPill`**, third shape (2026-12-16), on the **Retina's bottom edge, left of the

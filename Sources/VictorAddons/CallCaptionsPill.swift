@@ -71,7 +71,7 @@ final class CallCaptionsPill {
     private var link: Any?
     private var lastTick: CFTimeInterval = 0
     private(set) var screen: NSScreen?
-    /// `(ElevenLabs)` / `(Local)`, small above the lines.
+    /// `(ElevenLabs)` / `(Local)`, small above the lines, centred on the screen's middle.
     var tag: String? {
         get { view.label }
         set { view.label = newValue; view.needsDisplay = true }
@@ -213,6 +213,8 @@ final class CallCaptionsPill {
         let y = bottom + (LiveCaptionBand.edgeGap - view.backdrop.minY) * scale
         let frame = NSRect(x: (centre - w / 2).rounded(), y: y.rounded(), width: w.rounded(), height: h.rounded())
         if frame != panel.frame { panel.setFrame(frame, display: false) }
+        // The engine's name sits exactly over the screen's middle (Victor, 2026-12-18).
+        view.labelCentreX = (sf.midX - frame.minX) / scale
     }
 
     private var backdropOnScreen: NSRect? {
