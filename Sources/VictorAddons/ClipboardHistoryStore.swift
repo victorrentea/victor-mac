@@ -56,6 +56,10 @@ final class ClipboardHistoryStore {
     /// re-capture the clip as a brand-new copy (and re-write its PNG) one tick
     /// of the poller later.
     private var ignoredChangeCount: Int = -1
+    /// Where the next ⌘⇧V opens if the clipboard still holds the clip
+    /// `place` put there (`ignoredChangeCount` unchanged) — see
+    /// `ClipboardHistoryPolicy.openingIndex`.
+    private var resumeIndex: Int?
     /// Bundle id of the app in front, cached from the main thread so the
     /// poller's queue can stamp a clip with it without touching AppKit
     /// off-thread — the same arrangement `EventTapManager` uses, and for the
@@ -227,7 +231,9 @@ final class ClipboardHistoryStore {
         }
     }
 
-    func place(_ entry: ClipboardEntry) -> Bool {
+    /// - Parameter resumeAt: where the next ⌘⇧V should open while this clip
+    ///   is still the clipboard; `resumeIndexIfUntouched` hands it back.
+    func place(_ entry: ClipboardEntry, resumeAt: Int? = nil) -> Bool {
         var payload: Data?
         if entry.isImage {
             guard let data = try? Data(contentsOf: fullURL(for: entry)) else {
@@ -246,6 +252,7 @@ final class ClipboardHistoryStore {
             }
             lock.lock()
             ignoredChangeCount = pb.changeCount
+            resumeIndex = resumeAt
             lock.unlock()
         }
         // It is the current clipboard now, so it is also clip #1 — the next
@@ -254,6 +261,14 @@ final class ClipboardHistoryStore {
         refreshed.copiedAt = Date()
         add(refreshed)
         return true
+    }
+
+    /// The index `place` was given, as long as nothing was copied since:
+    /// the pasteboard's `changeCount` is still the one that placement made.
+    func resumeIndexIfUntouched() -> Int? {
+        let current = PasteboardGate.sync { $0.changeCount }
+        lock.lock(); defer { lock.unlock() }
+        return current == ignoredChangeCount ? resumeIndex : nil
     }
 
     /// Drop one clip and its files — the ⌫ key in the overlay, and the recovery

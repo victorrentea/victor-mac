@@ -73,6 +73,24 @@ enum ClipboardHistoryPolicy {
     /// ~40 retina screenshots. A backstop for a heavy day, not the usual bound.
     static let maxBytes = 400 * 1024 * 1024
 
+    /// Which clip a ⌘⇧V opens on. Clip #1 (the current clipboard) normally —
+    /// but straight after a pick, with nothing copied since, the one **after**
+    /// the clip just taken (2026-12-18, Victor: *"copy a, b, then c, pressing
+    /// cmd-shift-v 3 times gets me c, b, a pasted"*). Separate taps walk back in
+    /// time the way one held ⌘⇧ with V V V does.
+    ///
+    /// It holds although a pick moves its clip to the front: after taking #k
+    /// the k clips above it are the ones just pasted, so #k+1 is still the
+    /// next older one nobody took yet. Past the end it stays on the oldest, as
+    /// the arrows do.
+    ///
+    /// - Parameter resumeAt: the index after the last pick, or `nil` when the
+    ///   clipboard changed since (a real ⌘C), which starts over at #1.
+    static func openingIndex(resumeAt: Int?, count: Int) -> Int {
+        guard let resumeAt, count > 0 else { return 0 }
+        return min(max(resumeAt, 0), count - 1)
+    }
+
     /// Put `entry` at the front, newest-first, and report what fell off.
     ///
     /// A clip that is already in the list is **moved** rather than added, and

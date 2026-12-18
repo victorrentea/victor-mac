@@ -18,6 +18,34 @@ final class ClipboardHistoryPolicyTests: XCTestCase {
                        fingerprint: "i:" + name)
     }
 
+    // MARK: openingIndex
+
+    /// Copy a, b, c; three separate ⌘⇧V taps paste c, b, a. Each pick moves
+    /// its clip to the front (as `place` does), and the next tap must still
+    /// land on the next older clip nobody took yet.
+    func testSeparateTapsWalkBackWhileNothingNewIsCopied() {
+        var list = [text("c"), text("b"), text("a")]
+        var resumeAt: Int? = nil
+        var pasted: [String] = []
+        for _ in 0..<3 {
+            let i = ClipboardHistoryPolicy.openingIndex(resumeAt: resumeAt, count: list.count)
+            let pick = list[i]
+            if case .text(let s) = pick.kind { pasted.append(s) }
+            list = ClipboardHistoryPolicy.insert(pick, into: list).list
+            resumeAt = i + 1
+        }
+        XCTAssertEqual(pasted, ["c", "b", "a"])
+    }
+
+    func testFreshCopyStartsOverAtTheCurrentClipboard() {
+        XCTAssertEqual(ClipboardHistoryPolicy.openingIndex(resumeAt: nil, count: 5), 0)
+    }
+
+    func testPastTheEndStaysOnTheOldest() {
+        XCTAssertEqual(ClipboardHistoryPolicy.openingIndex(resumeAt: 7, count: 3), 2)
+        XCTAssertEqual(ClipboardHistoryPolicy.openingIndex(resumeAt: 1, count: 0), 0)
+    }
+
     // MARK: insert
 
     func testNewestGoesFirst() {

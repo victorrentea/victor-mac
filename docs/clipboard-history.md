@@ -41,6 +41,15 @@ bezel closes and the digit reaches the document.
 **Opening on clip #1 — the current clipboard — is deliberate**: it makes a quick
 double-tap of ⌘⇧V an ordinary paste, and every further V a step back in time.
 
+**…except straight after a pick (2026-12-18).** Victor: *"if I copy a, b, then c,
+pressing ⌘⇧V 3 times gets me c, b, a pasted"*. While the clipboard still holds the
+clip the last ⌘⇧V placed (its `changeCount` unchanged, so nothing was copied since),
+the next ⌘⇧V opens on the clip **after** the one taken; a real ⌘C starts over at #1.
+A pick moves its clip to the front, but the clips above the next one are exactly the
+ones just pasted, so "index + 1" stays the next older untaken clip
+(`ClipboardHistoryPolicy.openingIndex`, tested on the c, b, a walk). Past the end it
+stays on the oldest.
+
 **The bezel appears half a second after ⌘⇧V, not on it** (2026-10-01,
 Victor: *"cu o mică întârziere de jumătate de secundă, ca să nu-ți apară în
 față dacă o apeși repede și să nu pâlpâie fereastra"*). A quick ⌘⇧V-and-let-go

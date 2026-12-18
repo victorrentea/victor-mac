@@ -243,7 +243,10 @@ final class ClipboardHistoryOverlay {
         // Opening on clip #1 — the current clipboard — is deliberate and is what
         // makes a double-tap of ⌘⇧V a plain paste: the first press shows you
         // what a ⌘V would have done, and every further V steps back in time.
-        index = 0
+        // Unless the last ⌘⇧V's pick is still the clipboard: then the next
+        // tap goes on from the clip after it (`openingIndex`).
+        index = ClipboardHistoryPolicy.openingIndex(
+            resumeAt: ClipboardHistoryStore.shared.resumeIndexIfUntouched(), count: entries.count)
         snapshotsForTest = Self.testCaretOverride != nil
         caret = Self.testCaretOverride ?? CaretLocator.current()
         Self.testCaretOverride = nil
@@ -284,6 +287,7 @@ final class ClipboardHistoryOverlay {
     func commit() {
         guard isShowing, entries.indices.contains(index) else { close(); return }
         let entry = entries[index]
+        let resumeAt = index + 1
         let shouldPaste = pastesOnCommit
         // Read the target while we are still on the main thread and the bezel is
         // still up — the paste itself runs on a background queue that sleeps
@@ -292,7 +296,7 @@ final class ClipboardHistoryOverlay {
         close()
 
         DispatchQueue.global(qos: .userInitiated).async {
-            guard ClipboardHistoryStore.shared.place(entry) else {
+            guard ClipboardHistoryStore.shared.place(entry, resumeAt: resumeAt) else {
                 overlayError("📋 that clip's file is gone — nothing pasted")
                 return
             }
