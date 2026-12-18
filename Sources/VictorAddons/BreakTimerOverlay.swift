@@ -235,7 +235,9 @@ final class BreakTimerController {
     /// passes the spot where the coffee exploded, so the watch visibly comes OUT of
     /// the pop that asked for it. Ignored when a window is already up (a re-click
     /// must not fly the running countdown around the screen).
-    func start(minutes: Int, title: String = "BREAK", sizeScale: CGFloat = 1.0, zoomFrom: CGPoint? = nil) {
+    /// `seconds`, when given, is the exact length (☕️ until :30 ends on the mark);
+    /// `minutes` then only names the break for the lunch check.
+    func start(minutes: Int, seconds: Int? = nil, title: String = "BREAK", sizeScale: CGFloat = 1.0, zoomFrom: CGPoint? = nil) {
         // A break begins when one was not already up: a fresh window, or the
         // ☕ "UNTIL BREAK" watch turned into the break itself. A re-click that
         // shortens or lengthens a running break keeps its start (🧠 lunch test).
@@ -246,7 +248,7 @@ final class BreakTimerController {
         }
         epoch += 1
         blinkTimer?.invalidate(); blinkTimer = nil
-        remaining = max(0, minutes) * 60
+        remaining = max(0, seconds ?? minutes * 60)
         paused = false
         titleText = title
         nextFreshScale = sizeScale

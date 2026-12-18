@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 
 class MenuBarManager: NSObject, NSMenuDelegate {
-    static let BUILD_TIME = "Dec 17, 16:36"
+    static let BUILD_TIME = "Dec 18, 11:46"
 
     struct TranscriptionDebugState {
         let isTranscribing: Bool
@@ -189,6 +189,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     /// 📋 Open the ⌘⇧V clipboard-history bezel from the menu.
     var onClipboardHistory: (() -> Void)?
     var onBreak: ((Int) -> Void)?
+    /// ☕️ until :30 — a break that ends on that moment (`BreakSnap`).
+    var onBreakUntil: ((Date) -> Void)?
     /// ⏱️ Timer — (re)start the count-up stopwatch from zero.
     var onStopwatch: (() -> Void)?
     /// A country picked from the 🌍 submenu — persists the day-scoped selection and
@@ -881,7 +883,11 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        if menu === breakSubmenu { breakSubmenuOpenedAt = Date(); return }
+        if menu === breakSubmenu {
+            breakSubmenuOpenedAt = Date()
+            refreshBreakRecommendation()   // also lent to other menus: the snap row is set here
+            return
+        }
         guard menu === self.menu else { return }
         isMenuOpen = true
         if let item = unfoldOnOpen {
@@ -965,11 +971,22 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     }
 
     /// 👈 next to the break length that fits the time since the last break
-    /// (`BreakRecommendation`): 10 / 12 / 15 minutes.
+    /// (`BreakRecommendation`): 10 / 12 / 15 minutes. And ☕️ until :30 in place
+    /// of the 12-minute row when the next :00 / :30 is 11–14 minutes away
+    /// (`BreakSnap`); the finger meant for 12 then points at it.
     private func refreshBreakRecommendation() {
-        let pick = BreakRecommendation.minutes(sinceBreakEnded: breakEndedAt.map { Date().timeIntervalSince($0) })
+        let now = Date()
+        let pick = BreakRecommendation.minutes(sinceBreakEnded: breakEndedAt.map { now.timeIntervalSince($0) })
+        let zone = BreakCountry.savedToday().flatMap { TimeZone(identifier: $0.tz) } ?? .current
+        let snap = BreakSnap.slot(now: now, timeZone: zone)
         for row in breakDurationItems {
-            row.item.title = row.minutes == pick ? "\(row.title)  \(BreakRecommendation.finger)" : row.title
+            var title = row.title
+            row.item.representedObject = row.minutes
+            if row.minutes == 12, let snap {
+                title = snap.title
+                row.item.representedObject = snap.target
+            }
+            row.item.title = row.minutes == pick ? "\(title)  \(BreakRecommendation.finger)" : title
         }
     }
 
@@ -1529,6 +1546,7 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     }
 
     @objc private func breakAction(_ sender: NSMenuItem) {
+        if let until = sender.representedObject as? Date { onBreakUntil?(until); return }
         guard let minutes = sender.representedObject as? Int else { return }
         onBreak?(minutes)
     }

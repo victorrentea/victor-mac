@@ -1452,6 +1452,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onTestBreakStart = { [weak self] minutes in
             DispatchQueue.main.async { self?.startBreak(minutes: minutes) }
         }
+        // ☕️ until :30 — ends on that mark to the second (`BreakSnap`).
+        menuBarManager.onBreakUntil = { [weak self] until in
+            DispatchQueue.main.async {
+                let seconds = max(60, Int(until.timeIntervalSinceNow.rounded(.up)))
+                self?.startBreak(minutes: Int((Double(seconds) / 60).rounded()), seconds: seconds)
+            }
+        }
         tabletServer?.onTestBreakUntilCancel = { [weak self] in self?.untilBreak.cancel() }
         tabletServer?.onTestBreakUntilTip = { [weak self] in
             self?.brainBattery?.showCountdownTipForTest() ?? false
@@ -3799,9 +3806,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     /// TWICE, here and again when it ends, so this is the one place the latch is
     /// armed; anything that does not qualify clears it, so a short coffee break
     /// can never cash in the lunch break's photo.
-    private func startBreak(minutes: Int) {
+    private func startBreak(minutes: Int, seconds: Int? = nil) {
         untilBreak.cancel()      // the break itself is here: the countdown to it is moot
-        breakTimer.start(minutes: minutes)
+        breakTimer.start(minutes: minutes, seconds: seconds)
         if daemonConnected, GroupPhotoBreakPolicy.shouldPrompt(breakMinutes: minutes, at: Date()) {
             promptGroupPhoto()
             groupPhotoBreakStartedAt = Date()
