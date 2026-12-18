@@ -82,8 +82,44 @@ enum SlideSearch {
         open.first { !$0.isEmpty && same($0, path) }
     }
 
-    /// What the panel can be asked (the key and the HTTP hook).
-    enum Action: String { case toggle, open, close, state, pick, present }
+    /// What the panel can be asked (the key and the HTTP hook). `more`: the next page of
+    /// slides, as scrolling to the end asks it.
+    enum Action: String { case toggle, open, close, state, pick, present, more }
+}
+
+/// 📜 Slides a page at a time (2026-12-18, Victor: *„nu mai vreau să limitez la 12. Pune
+/// toate, dar să apară progresiv, pe măsură ce dau scroll”*). The first answer is the mode's
+/// own count (12, or 24 under ⌘3); scrolling near the end — or the wheel pushing past it, or ↓
+/// on the last row — asks the same query with `k` one page larger. The engine's order does not
+/// depend on `k`, so the slides already shown stay where they are and the new ones come under.
+/// An answer shorter than asked is the end: the engine's cosine floor already cut the tail.
+struct SlidePaging: Equatable {
+    static let step = 24
+    /// The engine's own cap on `k`.
+    static let most = 500
+    /// How close to the end of the results a scroll asks for more (about two rows of slides).
+    static let margin: CGFloat = 300
+
+    private(set) var asked: Int
+    private(set) var received: Int?
+
+    init(first: Int) { asked = first }
+
+    /// No more to ask: not answered yet, or the last answer was the end.
+    var exhausted: Bool {
+        guard let received else { return true }
+        return received < asked || asked >= Self.most
+    }
+
+    /// The `k` of the next page; nil when there is none.
+    var next: Int? { exhausted ? nil : min(asked + Self.step, Self.most) }
+
+    mutating func answered(_ count: Int, asked k: Int) {
+        asked = k
+        received = count
+    }
+
+    static func nearEnd(visibleBottom: CGFloat, total: CGFloat) -> Bool { total - visibleBottom <= margin }
 }
 
 /// 🔍 The decks themselves, found by **name** (2026-12-17, Victor: the deck

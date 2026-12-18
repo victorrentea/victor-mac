@@ -9,6 +9,46 @@ final class SlideSearchTests: XCTestCase {
         SlideHit(deck: deck, path: "/decks/" + deck, slide: slide, score: score, grade: grade, match: match)
     }
 
+    // MARK: 📜 A page at a time
+
+    func testNoNextPageBeforeTheFirstAnswer() {
+        XCTAssertNil(SlidePaging(first: 12).next)
+    }
+
+    func testAFullAnswerAsksOnePageMore() {
+        var paging = SlidePaging(first: 12)
+        paging.answered(12, asked: 12)
+        XCTAssertEqual(paging.next, 36)
+        paging.answered(36, asked: 36)
+        XCTAssertEqual(paging.next, 60)
+    }
+
+    func testAShortAnswerIsTheEnd() {
+        var paging = SlidePaging(first: 12)
+        paging.answered(12, asked: 12)
+        paging.answered(29, asked: 36)   // kafka: 29 were above the floor, then nothing
+        XCTAssertTrue(paging.exhausted)
+        XCTAssertNil(paging.next)
+    }
+
+    func testStopsAtTheEnginesCap() {
+        var paging = SlidePaging(first: 24)
+        paging.answered(490, asked: 490)
+        XCTAssertEqual(paging.next, SlidePaging.most)
+        paging.answered(SlidePaging.most, asked: SlidePaging.most)
+        XCTAssertNil(paging.next)
+    }
+
+    func testNearTheEndMeansWithinAboutTwoRows() {
+        XCTAssertTrue(SlidePaging.nearEnd(visibleBottom: 800, total: 1000))
+        XCTAssertTrue(SlidePaging.nearEnd(visibleBottom: 1000, total: 1000))
+        XCTAssertFalse(SlidePaging.nearEnd(visibleBottom: 400, total: 1000))
+    }
+
+    func testTheHookAsksForMore() {
+        XCTAssertEqual(SlideSearch.Action(rawValue: "more"), .more)
+    }
+
     // MARK: What the server answers
 
     func testDecodesTheServersAnswer() throws {

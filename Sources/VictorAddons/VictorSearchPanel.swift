@@ -676,6 +676,15 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         override var isFlipped: Bool { true }
     }
 
+    /// The wheel pushing down, even when everything fits and nothing scrolls: the next page.
+    private final class PagingScrollView: NSScrollView {
+        var onWheelDown: () -> Void = {}
+        override func scrollWheel(with event: NSEvent) {
+            super.scrollWheel(with: event)
+            if event.scrollingDeltaY < 0 { onWheelDown() }
+        }
+    }
+
     static let placeholder = "Victor Search"
     static let usageURL = URL(fileURLWithPath: NSHomeDirectory() + "/.victor-addons/victor-search-usage.json")
 
@@ -699,7 +708,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
                                  styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     private let field = NSTextField()
     private let results = SearchResultsView(frame: .zero)
-    private let scroll = NSScrollView()
+    private let scroll = PagingScrollView()
     private let separator = NSView()
     private let glyph = NSImageView()
     private let knob = NSView()
@@ -722,6 +731,9 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
     private var appHits: [AppHit] = []
     private var slideHits: [SlideHit] = []
     private var slideNote: SlideNote?
+    /// 📜 How many slides were asked and whether there are more (`SlidePaging`).
+    private var paging = SlidePaging(first: 12)
+    private var loadingMore = false
     private var noteResults: [NoteResult] = []
     private var mailHits: [MailHit] = []
     private var mailStub: [MailHit]?        // the off-screen render's invented rows
@@ -867,8 +879,11 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         for v in [scroll, separator, header, knob] as [NSView] { content.addSubview(v) }
         clip.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) {
-            [weak self] _ in self?.placeKnob()
+            [weak self] _ in
+            self?.placeKnob()
+            self?.moreIfNearEnd(scrolling: true)
         }
+        scroll.onWheelDown = { [weak self] in self?.moreIfNearEnd(scrolling: false) }
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -972,6 +987,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         case .close: close(why: source)
         case .pick: if isOpen, let selection = results.selection { pick(selection) }   // Return, without the key
         case .present: if isOpen, let selection = results.selection { pick(selection, present: true) }   // ⌘Return
+        case .more: if isOpen { loadMore() }
         case .state: break
         }
     }
@@ -1192,6 +1208,8 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         debounce?.cancel(); debounce = nil
         notesPending = false
         userMoved = false
+        paging = SlidePaging(first: mode.slideHits)
+        loadingMore = false
         // "Mail index is not built yet" stays through the next keys (no flicker to "Searching…"); an answer replaces it.
         if !(mode == .mail && slideNote == .mailNoIndex) { slideNote = nil }
         appHits = mode == .all ? AppRanker.rank(query: typed, apps: Self.apps, usage: usage, limit: mode.appRows) : []   // apps live in All only
@@ -1277,8 +1295,10 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         }
     }
 
-    private func fetch(_ query: String, _ mine: Int) {
-        guard let url = SlideSearch.searchURL(query: query, limit: mode.slideHits) else { return }
+    /// `more`: the next page (`loadMore`) — on an answer the scroll stays where he has it.
+    private func fetch(_ query: String, _ mine: Int, more: Int? = nil) {
+        let k = more ?? paging.asked
+        guard let url = SlideSearch.searchURL(query: query, limit: k) else { return }
         let task = session.dataTask(with: url) { [weak self] data, response, _ in
             let http = response as? HTTPURLResponse
             let hits = SlideSearch.decode(data, status: http?.statusCode)
@@ -1286,7 +1306,20 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             DispatchQueue.main.async {
                 guard let self, mine == self.generation else { return }
                 self.request = nil
+                if more != nil {
+                    self.loadingMore = false
+                    guard let hits else { return }   // the engine went away: the next scroll asks again
+                    self.paging.answered(hits.count, asked: k)
+                    let origin = self.scroll.contentView.bounds.origin
+                    self.slideHits = hits
+                    self.refresh()
+                    self.scroll.contentView.scroll(to: origin)
+                    self.scroll.reflectScrolledClipView(self.scroll.contentView)
+                    self.placeKnob()
+                    return
+                }
                 if let hits {
+                    self.paging.answered(hits.count, asked: k)
                     self.slideHits = hits
                     self.slideNote = semantic == .loading ? .semanticLoading : nil
                     self.refresh()
@@ -1307,6 +1340,23 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
         request = task
         task.resume()
         if slideHits.isEmpty { refresh() }   // "Searching slides…" only when there is nothing else to look at
+    }
+
+    /// 📜 The next page of slides, if there is one and nothing else is on its way.
+    private func loadMore() {
+        guard !loadingMore, request == nil, debounce == nil, !slidesOff, mode.shows(.slides),
+              !slideHits.isEmpty, let k = paging.next, let query = SlideSearch.query(typed: field.stringValue) else { return }
+        loadingMore = true
+        fetch(query, generation, more: k)
+    }
+
+    /// Scrolled (or wheeled) near the end of the results. `scrolling`: the clip moved — only
+    /// counts when there is something to scroll, else the panel's own growth would ask page
+    /// after page until the screen is full.
+    private func moreIfNearEnd(scrolling: Bool) {
+        let visible = scroll.contentView.bounds, total = results.contentHeight
+        if scrolling && total <= visible.height + 1 { return }
+        if SlidePaging.nearEnd(visibleBottom: visible.maxY, total: total) { loadMore() }
     }
 
     /// The words matched already; when the model is in memory the same query is
@@ -1333,6 +1383,7 @@ final class VictorSearchPanel: NSObject, NSTextFieldDelegate {
             if next != results.selection { userMoved = true }
             results.select(next)
             showTopIcon()
+            if dy > 0, case .slide(let i) = next, results.layout.rows.last?.contains(i) == true { loadMore() }
             return true
         }
         switch selector {
