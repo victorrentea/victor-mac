@@ -455,7 +455,7 @@ final class KeymapOverlayTests: XCTestCase {
         XCTAssertEqual(CommandControlShortcuts.labels[23], "penguin")
         XCTAssertEqual(CommandControlShortcuts.labels[32], "trump")
         XCTAssertEqual(CommandControlShortcuts.labels[12], "salut")
-        XCTAssertEqual(CommandControlShortcuts.labels[2], "dictate")
+        XCTAssertEqual(CommandControlShortcuts.labels[2], "download")
         // V (9) stopped meaning the 🎙️ transcript picker on 2026-09-17: the key
         // is the clipboard→notes append now, and the word is the *source*
         // because S already says `notes`.

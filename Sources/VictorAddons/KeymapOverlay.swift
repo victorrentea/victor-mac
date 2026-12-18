@@ -31,17 +31,9 @@ enum CommandControlShortcuts {
     static let labels: [Int: String] = [
         0:  "tile",      // A — tile Terminal windows
         8:  "claude",    // C — Claude Code in a new Terminal
-        2:  "dictate",   // D — NOT ours since 2026-08-26: Walkie Talkie serves this
-                         // key itself, and is on the sheet for the same reason
-                         // ⌘⌃W is (see W below) — the sheet answers "what does
-                         // this combination do on THIS Mac". Point the relay at
-                         // the terminal in front, so
-                         // dictation is typed into that session (the 🎤 rides in
-                         // the corner). The word says what you get, not which app
-                         // does it: "relay" named our plumbing, "dictate" names
-                         // the outcome you reach for the key to obtain. NB ⌘⌃⌥D
-                         // is the dark-mode toggle and is a different key on this
-                         // board only by its ⌥.
+        2:  "download",  // D — ~/Downloads in Finder (since 2026-12-18; it was
+                         // Walkie Talkie's dictation key before). NB ⌘⌃⌥D is the
+                         // dark-mode toggle, a different key only by its ⌥.
         14: "email",     // E — paste Victor's email address
         3:  "focus",     // F — the 🎧 YouTube focus mix, entered at a random track.
                          // The word is what the music is *for*, not where it comes
@@ -193,9 +185,7 @@ enum CommandControlShortcuts {
         16: "🐙",  // Y — GitHub's octopus: the word says which agent, the mark
                   // says whose, which is the fastest way to tell this key from
                   // C at a glance.
-        2:  "🎤",  // D — the hand mic. It used to be told apart from V's studio
-                  // 🎙️ (the transcript picker); that key is now the clipboard
-                  // note, so the mic is unique on this board again.
+        2:  "⬇️",  // D — the Downloads folder (was 🎤, the dictation, until 2026-12-18).
     ]
 
     /// Keys whose payload is a bundled picture rather than a word, by key code.

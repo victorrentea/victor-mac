@@ -2487,6 +2487,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         eventTap.onOpenGmail = { [weak menuBarManager] in
             menuBarManager?.onOpenGmail?()
         }
+        eventTap.onOpenDownloads = {
+            DispatchQueue.main.async {
+                guard let url = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+                NSWorkspace.shared.open(url)
+                overlayInfo("⬇️ ⌘⌃D → Downloads in Finder")
+            }
+        }
         eventTap.onOpenCatalog = { [weak menuBarManager] in
             menuBarManager?.onOpenCatalog?()
         }

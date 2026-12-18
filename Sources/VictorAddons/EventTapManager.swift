@@ -86,6 +86,8 @@ class EventTapManager {
     var onCtrlVPaste: (() -> Void)?
     var onOpenCalendar: (() -> Void)?
     var onOpenGmail: (() -> Void)?
+    /// ⌘⌃D → ~/Downloads in Finder.
+    var onOpenDownloads: (() -> Void)?
     var onOpenCatalog: (() -> Void)?
     /// ⌘⌃Z — paste Victor's personal Zoom room link.
     var onPasteZoomLink: (() -> Void)?
@@ -1389,14 +1391,16 @@ private let VK_I: CGKeyCode = 0x22
             return nil
         }
 
-        // NB ⌘⌃D is **Walkie Talkie's**, not ours — it binds the relay to the
-        // terminal in front. It lived here until 2026-08-26 because the relay was
-        // started per session and this app is always up, so the key had to be
-        // owned by something already running. The relay now starts at login and
-        // serves its own key, and an app that is running cannot need another app
-        // to launch it. Nothing is intercepted here: the event falls through to
-        // the relay's tap, which swallows it. The cheat sheet still lists the
-        // key, the same way it lists Wispr's ⌘⌃W.
+        // Cmd+Ctrl+D → open ~/Downloads in Finder (suppress). Since 2026-12-18
+        // (Victor: *"ctrl-cmd-d … sa deschida downloads, in loc de dictare"*).
+        // Walkie Talkie let go of the key on 2026-10-25, after which it fell
+        // through to macOS and started dictation; swallowing it here ends that.
+        // ⌘⌃⌥D above is dark mode, told apart only by ⌥.
+        if keyCode == VK_D && hasCmd && hasCtrl && !hasOpt && !hasShift {
+            DispatchQueue.global().async { [weak self] in self?.onOpenDownloads?() }
+            return nil
+        }
+
         // F8 → open Claude Code in ~/workspace (suppress). Bare F8, not fn+F8:
         // this Mac runs F1–F12 as standard function keys, so the key arrives as
         // a real keyDown rather than a media-key system event.
