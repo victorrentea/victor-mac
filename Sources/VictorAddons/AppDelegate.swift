@@ -833,6 +833,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         self.transcriptionWatcher = watcher
         whisperManager.onStateChanged = { [weak self] running in
             self?.menuBarManager.setTranscribing(running)
+            self?.menuBarManager.updateBacklog { $0.whisperStopped() }   // a new process starts over
             self?.djiSilenceWatch.whisperRunningChanged(running)
             if running {
                 self?.transcriptionWatcher?.startWatching()
@@ -1009,6 +1010,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         controller.wakeSentinel = { [weak whisperManager] in
             whisperManager?.wakeSentinel() ?? false
+        }
+        whisperManager.onBacklog = { [weak self] json in
+            self?.menuBarManager.updateBacklog { $0.handle(json) }
+        }
+        menuBarManager.onBacklogWaiting = { [weak self] in
+            self.flatMap { BacklogStatus.oldestWaiting(in: $0.transcriptionFolder) }
         }
         whisperManager.onSentinelWake = { [weak controller] why in
             controller?.sentinelWoke(why)
@@ -1838,6 +1845,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 "source": ui.source,
                 "chosen_mic": ui.chosenMic,
                 "mic_rows": ui.micRows,
+                "backlog_row": ui.backlogRow,
                 "event_tap_active": self.eventTapManager?.isActive == true,
             ]
             guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),

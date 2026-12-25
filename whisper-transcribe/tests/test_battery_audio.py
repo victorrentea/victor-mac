@@ -157,8 +157,13 @@ def test_backlog_writes_each_line_at_its_minute_drops_the_echo_and_deletes_the_a
     backlog = ba.BacklogTranscriber(
         tmp_path, queue.Queue(), transcribe,
         write_lines=lambda day, lines: written.setdefault(day, []).extend(lines),
-        is_garbage=lambda t: False, me_label="Victor", log=_Log())
+        is_garbage=lambda t: False, me_label="Victor", log=_Log(),
+        on_status=lambda st: statuses.append(st))
+    statuses = []
     assert backlog.drain_once() == 1
+    span = {"from": start.timestamp(), "to": start.timestamp() + 75}
+    assert statuses == [{"state": "running", **span, "done": i, "total": 3} for i in range(3)] + [
+        {"state": "done", **span, "lines": 2}]
     assert written == {"2026-11-03": ["[10:15] hello everyone", "[10:16] second point"]}
     assert list((tmp_path / ba.DIR_NAME).iterdir()) == []
 

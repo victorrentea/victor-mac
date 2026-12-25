@@ -425,7 +425,8 @@ class BacklogTranscriber:
     """
 
     def __init__(self, folder: Path, live_queue: queue.Queue, transcribe, write_lines,
-                 is_garbage, me_label: str, log, poll_sec: float = 60.0):
+                 is_garbage, me_label: str, log, poll_sec: float = 60.0,
+                 on_status=None):
         self._folder = folder
         self._live = live_queue
         self._transcribe = transcribe
@@ -434,6 +435,7 @@ class BacklogTranscriber:
         self._me = re.sub(r"[^A-Za-z0-9]+", "-", me_label).strip("-")
         self._log = log
         self._poll = poll_sec
+        self._status = on_status or (lambda status: None)  # the 🎙️ menu's 🔋 row
 
     def start(self):
         threading.Thread(target=self._run, daemon=True, name="battery-backlog").start()
@@ -444,6 +446,7 @@ class BacklogTranscriber:
                 self.drain_once()
             except BaseException as exc:  # noqa: BLE001 — never die quietly
                 self._log.error("transcript", f"🔋 backlog crashed: {exc!r}")
+                self._status({"state": "failed"})
             time.sleep(self._poll)
 
     def _wait_for_idle_live(self):
@@ -474,10 +477,12 @@ class BacklogTranscriber:
             f"{datetime.fromtimestamp(group[0].start):%H:%M} — {len(group)} file(s), "
             f"{minutes:.1f} min, {len(items)} chunk(s)",
         )
+        span = {"from": group[0].start, "to": max(r.end for r in group)}
         by_day: dict[str, list[str]] = {}
         prev: dict[str, str] = {}
         recent_me: list[tuple[float, str]] = []
-        for at, label, audio in items:
+        for done, (at, label, audio) in enumerate(items):
+            self._status({"state": "running", **span, "done": done, "total": len(items)})
             self._wait_for_idle_live()
             result = self._transcribe(audio, initial_prompt=prev.get(label))
             text = (result.get("text") or "").strip()
@@ -504,6 +509,7 @@ class BacklogTranscriber:
         for rec in group:
             remove(rec)
         n = sum(len(v) for v in by_day.values())
+        self._status({"state": "done", **span, "lines": n})
         self._log.info(
             "transcript",
             f"🔋 battery audio transcribed: {n} line(s) in {time.monotonic() - t0:.0f}s, audio deleted",

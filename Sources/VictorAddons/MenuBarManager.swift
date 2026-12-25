@@ -21,6 +21,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         /// whatever is in front. The flag AppKit is holding is the whole of the
         /// fact. Same hook, same shape, as the relay's `/test/state`.
         let micRows: [[String: Any]]
+        /// 🔋 `BacklogStatus` row, empty when absent.
+        let backlogRow: String
     }
 
     private var statusItem: NSStatusItem!
@@ -122,6 +124,10 @@ class MenuBarManager: NSObject, NSMenuDelegate {
     private var wsConnected: Bool = false
     private var sessionActive: Bool = false
     private(set) var tailItem: NSMenuItem!
+    private var backlog = BacklogStatus()
+    private weak var backlogItem: NSMenuItem?
+    /// When the oldest battery recording still on disk began (`BacklogStatus.oldestWaiting`).
+    var onBacklogWaiting: (() -> Date?)?
     private(set) var fluxInboxItem: NSMenuItem!
 
     private(set) var resumeItem: NSMenuItem!
@@ -1809,6 +1815,17 @@ class MenuBarManager: NSObject, NSMenuDelegate {
         return transcribeSource.isEmpty ? "🎙️" : transcribeSource
     }
 
+    /// 🔋 The row about the audio recorded off the charger. Kept while the menu is open, so
+    /// the count moves under his eyes; absent when there is nothing to say.
+    func updateBacklog(_ change: (inout BacklogStatus) -> Void) {
+        change(&backlog)
+        if let title = backlogTitle() { backlogItem?.title = title }
+    }
+
+    private func backlogTitle() -> String? {
+        backlog.title(waiting: powerState == .transcribing ? onBacklogWaiting?() : nil)
+    }
+
     /// The mic item's menu (2026-11-20): every row that acts on the voice —
     /// 🎙️ Transcribing ▸, 💬 summary, 🎬 Live Captions, ⏺️ Record
     /// voice — then, under a line, the mic pick (Automatic + the roster). Built
@@ -1839,6 +1856,13 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             item.toolTip = row.hint
             DjiLogo.apply(title, to: item)   // `· 🎤 DJI` → the DJI wordmark, as in the mic rows
             menu.addItem(item)
+        }
+        if let title = backlogTitle() {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            item.toolTip = "Audio recorded while 🟠, turned into text in the day's transcript"
+            menu.addItem(item)
+            backlogItem = item
         }
         menu.addItem(.separator())
         menu.addItem(tailItem)
@@ -2334,7 +2358,8 @@ class MenuBarManager: NSObject, NSMenuDelegate {
             menuTitle: DjiLogo.plainTitle(transcribeItem),
             iconMode: iconMode,
             chosenMic: chosenMic,
-            micRows: micRows
+            micRows: micRows,
+            backlogRow: backlogTitle() ?? ""
         )
     }
 

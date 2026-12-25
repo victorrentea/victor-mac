@@ -15,6 +15,8 @@ class WhisperProcessManager {
     /// 👂 `SENTINEL_WAKE:<why>` — the listener after `Stop ❌` heard voice
     /// (`voice:<channel>`), saw a call (`call`) or was told to (`menu`).
     var onSentinelWake: ((String) -> Void)?
+    /// 🔋 `BACKLOG:<json>` — progress on the audio recorded on battery (`BacklogStatus`).
+    var onBacklog: ((String) -> Void)?
     /// The DJI receiver has delivered exact zeros for 20 s — its transmitter is
     /// gone (`dead_input.py`). Carries when the zeros BEGAN. Once per dead run.
     var onDigitalSilence: ((Date) -> Void)?
@@ -105,6 +107,9 @@ class WhisperProcessManager {
                 } else if trimmed.hasPrefix("SENTINEL_WAKE:") {
                     let why = String(trimmed.dropFirst("SENTINEL_WAKE:".count))
                     DispatchQueue.main.async { self?.onSentinelWake?(why) }
+                } else if trimmed.hasPrefix("BACKLOG:") {
+                    let json = String(trimmed.dropFirst("BACKLOG:".count))
+                    DispatchQueue.main.async { self?.onBacklog?(json) }
                 } else if trimmed.hasPrefix("VICTOR_VOICE:") {
                     let label = String(trimmed.dropFirst("VICTOR_VOICE:".count))
                     DispatchQueue.main.async { self?.onVoice?(label) }

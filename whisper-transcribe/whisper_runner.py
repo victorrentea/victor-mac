@@ -1859,6 +1859,7 @@ class WhisperTranscriptionRunner:
                 is_garbage=_is_garbage,
                 me_label=_ME_SPEAKER,
                 log=log,
+                on_status=lambda st: print(f"BACKLOG:{json.dumps(st)}", flush=True),
             ).start()
         except Exception as exc:  # noqa: BLE001 — a backlog must never cost live text
             log.error("transcript", f"🔋 battery backlog unavailable: {exc!r}")
