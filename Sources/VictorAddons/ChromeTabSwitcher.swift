@@ -68,6 +68,14 @@ final class ChromeTabSwitcher {
     /// A keyDown or keyUp. True = swallow it.
     func key(down: Bool, keyCode: Int, flags: CGEventFlags, frontmostBundleId: String?) -> Bool {
         lock.lock()
+        if !policy.isActive, ChromeTabSwitcherPolicy.blocksControlTab(
+            keyCode,
+            control: flags.contains(.maskControl),
+            otherModifiers: flags.contains(.maskCommand) || flags.contains(.maskAlternate),
+            chromeInFront: frontmostBundleId == OfficialChrome.bundleID) {
+            lock.unlock()
+            return true
+        }
         if !down {
             let swallow = policy.swallowsKeyUp()
             lock.unlock()
@@ -157,6 +165,13 @@ final class ChromeTabSwitcher {
         case "hold": option(true); usleep(30_000); tab()
         case "tab": tab()
         case "release": option(false)
+        case "control-tab":         // must do nothing in Chrome: `blocksControlTab`
+            for down in [true, false] {
+                guard let e = CGEvent(keyboardEventSource: source, virtualKey: 48, keyDown: down) else { return }
+                e.flags = .maskControl
+                e.post(tap: .cghidEventTap)
+                usleep(20_000)
+            }
         case "quick": option(true); usleep(30_000); tab(); usleep(30_000); option(false)
         default: break
         }

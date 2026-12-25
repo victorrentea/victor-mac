@@ -16,6 +16,16 @@ final class ChromeTabSwitcherPolicyTests: XCTestCase {
                   snapshot: snapshot ?? tabs(4))
     }
 
+    // MARK: ⌃Tab
+
+    func testControlTabIsBlockedOnlyInChrome() {
+        XCTAssertTrue(P.blocksControlTab(P.tab, control: true, otherModifiers: false, chromeInFront: true))
+        XCTAssertFalse(P.blocksControlTab(P.tab, control: true, otherModifiers: false, chromeInFront: false), "VS Code's own")
+        XCTAssertFalse(P.blocksControlTab(P.tab, control: false, otherModifiers: false, chromeInFront: true), "a plain Tab")
+        XCTAssertFalse(P.blocksControlTab(P.tab, control: true, otherModifiers: true, chromeInFront: true))
+        XCTAssertFalse(P.blocksControlTab(P.w, control: true, otherModifiers: false, chromeInFront: true))
+    }
+
     // MARK: when it steps aside
 
     func testLeavesTheKeyAloneWithoutTabs() {

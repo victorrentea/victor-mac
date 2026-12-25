@@ -56,6 +56,13 @@ struct ChromeTabSwitcherPolicy {
 
     var isActive: Bool { !tabs.isEmpty }
 
+    /// ⌃Tab / ⌃⇧Tab with Chrome in front do nothing: ⌥Tab replaces Chrome's own
+    /// next/previous tab (Victor, 2026-12-25). Only in Chrome — VS Code and
+    /// Terminal keep theirs. With ⌘ or ⌥ added it is another chord.
+    static func blocksControlTab(_ key: Int, control: Bool, otherModifiers: Bool, chromeInFront: Bool) -> Bool {
+        key == tab && control && !otherModifiers && chromeInFront
+    }
+
     /// A key went down. `held` = ⌥ is down (the gesture's modifier — it was ⌃
     /// for its first hour, 2026-12-12; Victor: *"poate fi opt-tab, nu ctrl-tab?"*).
     /// `snapshot` = the extension's latest list, most recent first — empty when
