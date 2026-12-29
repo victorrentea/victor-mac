@@ -77,6 +77,7 @@ case testTerminalFont
     case testBannerButtons([String: String])
     /// 🎓 The session / AI survey rows, without the menu — see docs/testing.md.
     case testTraining([String: String])
+    case testControlPill([String: String])
     /// Open / close the 💬 menu without the mouse — see docs/testing.md.
     case testMenuOpen(closeAfter: Double, appearance: String?)
     case testMenuBreak(closeAfter: Double)
@@ -568,6 +569,7 @@ case testTerminalFont
     var onFeedbackForm: ((String?) -> String)?
     var onTestFeedbackReminder: (() -> Void)?
     var onTestTraining: (([String: String]) -> String)?
+    var onTestControlPill: (([String: String]) -> String)?
     /// Handles a freshly published survey; returns JSON.
     var onFeedbackPublished: ((String, String?) -> String)?
 
@@ -802,6 +804,9 @@ case testTerminalFont
                 contentType = "application/json"
                 body = self.onTestDjiEvent?(kind, level, screens) ?? "{\"error\":\"dji monitor unavailable\"}"
                 if self.onTestDjiEvent == nil { statusCode = 503 }
+            case .testControlPill(let q):
+                contentType = "application/json"
+                body = self.onTestControlPill?(q) ?? "{\"error\":\"unavailable\"}"
             case .testMicDeadState:
                 contentType = "application/json"
                 body = self.onTestMicDeadState?() ?? "{\"error\":\"mic alarm unavailable\"}"
@@ -1346,6 +1351,10 @@ case testTerminalFont
             var q: [String: String] = [:]
             for item in queryItems { q[item.name] = item.value ?? "" }
             return .testBannerButtons(q)
+        case "/test/control-pill":
+            var q: [String: String] = [:]
+            for item in queryItems { q[item.name] = item.value ?? "" }
+            return .testControlPill(q)
         case "/test/training":
             var q: [String: String] = [:]
             for item in queryItems { q[item.name] = item.value ?? "" }

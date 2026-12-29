@@ -1058,6 +1058,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         tabletServer?.onMirrorExclusions = { [weak self] ids in self?.setMirrorExcluded(ids) }
         MirrorProxy.fetchExclusions { ids in DispatchQueue.main.async { [weak self] in self?.setMirrorExcluded(ids) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in MainActor.assumeIsolated { self?.sidebarIcons.start() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { ControlPill.start() }
+        tabletServer?.onTestControlPill = { q in
+            let ids = q["id"].map { [$0] } ?? [ControlPill.agent]
+            if q["grant"] == "1" {
+                DispatchQueue.main.async { overlayInfo("Control pill: \(ControlPill.grant())") }
+                return "{\"result\":\"asking\"}"
+            }
+            let result = ControlPill.set(hide: q["show"] != "1", ids: ids)
+            let data = try? JSONSerialization.data(withJSONObject: ["result": result])
+            return data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        }
         menuBarManager.onToggleLiveCaptions = { [weak self] in self?.liveCaptions.toggle() }
         VoiceRecorder.shared.currentTranscribePattern = { [weak self] in self?.menuBarManager.currentTranscribePattern() }
         VoiceRecorder.shared.onChange = { [weak self] in self?.menuBarManager.refreshVoiceRecordItem() }

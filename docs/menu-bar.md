@@ -217,3 +217,10 @@ with one `launchctl list` every 5 minutes and on every open:
   and its plist moved to `~/.victor-addons/expired-launchagents/` — moved, not deleted.
 - To add a job: drop a `ro.victorrentea.<name>.plist` in `~/Library/LaunchAgents` and bootstrap it;
   give it a `StandardErrorPath` so the row has something to open.
+
+## 🫥 The "controls your Mac" pill, hidden (`ControlPill`, 2026-12-29)
+
+macOS 27.3 shows a blue pill with a count while any app uses *System & App Protection Override*, which is always here. Turning it off per app in System Settings only swaps it for a white icon that cannot be dragged out. `ControlPill` adds `com.apple.accessibility.AXVisualSupportAgent` to `MenuBarDeniedLiveActivityBundleIDs` in the menu bar's own preferences (idea: Barely, github.com/max1874/barely), 5 s after every launch and only if it is missing, then restarts MenuBarAgent and ControlCenter. It first turns the per-app switches back on: with them off the white icon stays. A new app that gets the permission is covered without doing anything.
+
+- `GET /test/control-pill` hides it, `?show=1` brings it back, `?grant=1` opens the folder panel if macOS ever refuses this app the preferences folder (on 2026-12-29 it did not ask).
+- Apple's own menu bar icons ignore `NSStatusItemSpacing` since macOS 27; only third-party ones still follow it (5 here). No setting found that tightens them.
