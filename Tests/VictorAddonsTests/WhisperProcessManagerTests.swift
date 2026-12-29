@@ -25,6 +25,14 @@ final class WhisperProcessManagerTests: XCTestCase {
         XCTAssertEqual(candidates.last, "/work/whisper-transcribe/whisper_runner.py")
     }
 
+    func testRunnerGoesThroughTheLauncherWhenItIsThere() {
+        let script = "/repo/whisper-transcribe/whisper_runner.py"
+        XCTAssertEqual(WhisperProcessManager.launchArguments(whisperScript: script, fileExists: { _ in true }),
+                       ["-u", "/repo/whisper-transcribe/system_launch.py", script])
+        XCTAssertEqual(WhisperProcessManager.launchArguments(whisperScript: script, fileExists: { _ in false }),
+                       ["-u", script])
+    }
+
     func testParsePIDsParsesWhitespaceSeparatedRows() {
         let output = "123\n  456\n\n789\n"
         XCTAssertEqual(WhisperProcessManager.parsePIDs(from: output), [123, 456, 789])

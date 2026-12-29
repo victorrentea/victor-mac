@@ -54,7 +54,7 @@ class WhisperProcessManager {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: python3)
-        p.arguments = ["-u", whisperScript]  // -u = unbuffered
+        p.arguments = Self.launchArguments(whisperScript: whisperScript)
 
         // Pass current env + custom vars
         var environment = ProcessInfo.processInfo.environment
@@ -315,6 +315,17 @@ class WhisperProcessManager {
         } catch {
             return false
         }
+    }
+
+    /// Through `system_launch.py` when it is there: launchd starts the runner, so
+    /// macOS 27 files the microphone under "System" and draws no orange pill.
+    /// The launcher passes on output, signals and exit status, so the rest of
+    /// this class cannot tell the difference. `-u` = unbuffered.
+    static func launchArguments(whisperScript: String,
+                                fileExists: (String) -> Bool = FileManager.default.fileExists(atPath:)) -> [String] {
+        let launcher = URL(fileURLWithPath: whisperScript).deletingLastPathComponent()
+            .appendingPathComponent("system_launch.py").path
+        return fileExists(launcher) ? ["-u", launcher, whisperScript] : ["-u", whisperScript]
     }
 
     private func findWhisperScript() -> String {

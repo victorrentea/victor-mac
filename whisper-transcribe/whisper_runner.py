@@ -2062,7 +2062,21 @@ class WhisperTranscriptionRunner:
         print(f"{ts} [transcript  ] 🎙️{words} words: {preview}{dots}")
 
 
-def _watch_parent(ppid: int) -> None:
+def _parent_gone(ppid: int, detached: bool) -> bool:
+    """`detached`: started through `system_launch.py`, so our real parent is
+    launchd's /bin/sh and `ppid` is the launcher standing in for us in the app."""
+    if not detached:
+        return os.getppid() != ppid
+    try:
+        os.kill(ppid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+
+
+def _watch_parent(ppid: int, detached: bool = False) -> None:
     """Poll until the parent process (the Swift addon) is gone.
 
     When the parent dies for any reason (clean quit, crash, SIGKILL) the OS
@@ -2073,7 +2087,7 @@ def _watch_parent(ppid: int) -> None:
 
     while True:
         _time.sleep(2)
-        if os.getppid() != ppid:
+        if _parent_gone(ppid, detached):
             try:
                 print(
                     f"{__import__('datetime').datetime.now().strftime('%H:%M:%S.%f')[:10]} "
@@ -2194,7 +2208,9 @@ if __name__ == "__main__":
     threading.excepthook = _thread_died
 
     threading.Thread(
-        target=_watch_parent, args=(parent_pid,), daemon=True, name="sentinel"
+        target=_watch_parent,
+        args=(parent_pid, os.environ.get("WHISPER_PARENT_DETACHED") == "1"),
+        daemon=True, name="sentinel"
     ).start()
 
     folder = Path(
