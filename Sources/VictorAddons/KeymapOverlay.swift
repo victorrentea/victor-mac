@@ -127,13 +127,10 @@ enum CommandControlShortcuts {
                          // It spent 2026-09-09 on ⌃⌥G and came back the next day,
                          // when ⌃⌥ became the emoji board and G went to the goose.
         6:  "zoom",      // Z — paste Victor's personal Zoom room link
-        13: "wispr🎙️",   // W — paste the Wispr transcript. NOT ours: the shortcut
-                         // lives in Wispr Flow and we must NOT claim it. ⌃W belongs
-                         // to Victor Effects; ⌘⌃W is Wispr Flow's — neither is bound
-                         // here, and that app's ⌃W rule requires !hasCmd, so ⌘⌃W
-                         // passes straight through. This entry is display-only.
-                         // The studio 🎙️ says whose paste it is: the listening is
-                         // Wispr's job, never this app's.
+        13: "whatsapp",  // W — WhatsApp to the front, on the mouse's screen. It
+                         // was Wispr Flow's transcript paste until 2026-12-30.
+                         // Victor Effects' ⌃W rule requires !hasCmd, so the
+                         // two never meet.
         9:  "clipboard", // V — the CLIPBOARD goes to the training notes. Took the
                           // key on 2026-09-17 from the 🎙️ transcript picker
                           // (`spus`), which now has a menu row and no shortcut,
@@ -144,7 +141,7 @@ enum CommandControlShortcuts {
                           // because S one row over already says `notes` and two
                           // keys reading the same word is a key you press wrong
                           // at speed (the reason this key stayed blank in its
-                          // emotional-paste days, when `paste` was already ⌘⌃W's).
+                          // emotional-paste days, when ⌘⌃W already said `paste`).
                           // S and V are the pair: same shelf, one takes what is
                           // selected, the other what was copied — so the word
                           // names whichever of the two you are holding, and the

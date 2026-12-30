@@ -2537,6 +2537,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                                       existing: AppDelegate.interactTab)
             }
         }
+        eventTap.onWhatsAppFront = { WhatsAppFront.bringToFront() }
         eventTap.onFocusVSCodeScratch = { VSCodeScratchWindow.bringToFront() }
         // 🔍 ⌘Space / ⌘⌃3 — Victor Search (the tap calls this on the main queue).
         eventTap.onToggleVictorSearch = { [weak self] chord in self?.victorSearchPanel.perform(.toggle, source: chord.rawValue) }

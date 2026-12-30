@@ -420,9 +420,8 @@ final class KeymapOverlayTests: XCTestCase {
 
     func testCommandControlLabelsCoverTheBoundKeysWithOneWordEach() {
         // a c d e g k l m n o r s t v z — the ⌘⌃ branches in EventTapManager /
-        // the menu — plus w, which is Wispr Flow's own ⌘⌃W and is on the sheet
-        // for reference only (⌃W is Victor Effects', and its rule there excludes
-        // Cmd, so neither app intercepts ⌘⌃W). V joined the sheet when ⌘⌃V
+        // the menu. W is WhatsApp since 2026-12-30 (before that it was Wispr Flow's
+        // own ⌘⌃W, on the sheet for reference only). V joined the sheet when ⌘⌃V
         // stopped being the emotional
         // paste (a second key reading "paste") and became the 🎙️ transcript
         // picker, which nothing else on the board says. D joined it with the
@@ -442,7 +441,7 @@ final class KeymapOverlayTests: XCTestCase {
         // same day with ⚡ unlimited power. 5 (23) joined on 2026-11-24 with 😇 Inarius,
         // who moved to - (27) on 2026-11-27.
         // Since 2026-11-25 Q U I O 0 9 8 7 6 - are Victor Effects' keys (its own tap
-        // draws them), and stay on the sheet for the same reason W does.
+        // draws them), and stay on the sheet for reference.
         // [ (33) joined on 2026-12-10 with the 🐻 bear, also drawn by Victor Effects.
         // 3 (20) joined on 2026-12-12 with 🔍 Victor Search (apps + slides).
         XCTAssertEqual(CommandControlShortcuts.boundKeyCodes, [20, 11, 0, 2, 8, 12, 14, 3, 5, 38, 40, 37, 46, 45, 15, 1, 16, 17, 9, 13, 6, 31, 34, 35, 32, 7, 29, 25, 28, 26, 22, 23, 27, 33])
@@ -450,6 +449,7 @@ final class KeymapOverlayTests: XCTestCase {
         XCTAssertEqual(CommandControlShortcuts.labels[11], "VSC\u{00A0}.txt")
         // J (38) joined on 2026-12-04: Interact in Chrome.
         XCTAssertEqual(CommandControlShortcuts.labels[38], "interact")
+        XCTAssertEqual(CommandControlShortcuts.labels[13], "whatsapp")
         XCTAssertEqual(CommandControlShortcuts.labels[22], "power")
         XCTAssertEqual(CommandControlShortcuts.labels[27], "inarius")
         XCTAssertEqual(CommandControlShortcuts.labels[23], "penguin")

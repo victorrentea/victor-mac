@@ -86,6 +86,8 @@ class EventTapManager {
     var onCtrlVPaste: (() -> Void)?
     var onOpenCalendar: (() -> Void)?
     var onOpenGmail: (() -> Void)?
+    /// ⌘⌃W → WhatsApp to the front, on the mouse's screen.
+    var onWhatsAppFront: (() -> Void)?
     /// ⌘⌃D → ~/Downloads in Finder.
     var onOpenDownloads: (() -> Void)?
     var onOpenCatalog: (() -> Void)?
@@ -1528,7 +1530,7 @@ private let VK_I: CGKeyCode = 0x22
         // ⌘⌃Q/U/I/O/0/9/8/7/6/5 — the desktop effects (🤖 Claude wave, 🐘, 🐼, Opus,
         // ✨ Fable, 🪲, 🔥, 👁️, ⚡, 😇) are NOT bound here since 2026-11-25: Victor
         // Effects' own tap serves them (`EffectsHotkeyTap.desktopEffectKeys`), next to
-        // the pictures and the sound rules. They stay on the ⌘⌃ sheet, like ⌘⌃W.
+        // the pictures and the sound rules. They stay on the ⌘⌃ sheet.
 
         // Cmd+Ctrl+G → open Gmail in Chrome (suppress). G for Gmail, which is what
         // the hand reaches for; it used to be ⌘⌃M.
@@ -1600,6 +1602,16 @@ private let VK_I: CGKeyCode = 0x22
         // `VSCodeScratchWindow`. B sits under the hand next to N (the notes doc).
         if keyCode == VK_B && hasCmd && hasCtrl && !hasOpt {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.onFocusVSCodeScratch?() }
+            return nil
+        }
+
+        // Cmd+Ctrl+W → WhatsApp to the front, on the screen the mouse is on
+        // (suppress). `WhatsAppFront`. Until 2026-12-30 this was Wispr Flow's
+        // "paste last transcript", which Victor no longer uses.
+        if keyCode == VK_W && hasCmd && hasCtrl && !hasOpt {
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.onWhatsAppFront?() }
+            }
             return nil
         }
 

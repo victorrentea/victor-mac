@@ -45,6 +45,7 @@ class TabletHttpServer {
         case testState
 case testTerminalFont
         case testCaret
+        case testWhatsAppFront
         case testVSCodeScratch
         /// 💬→📱 `WhatsAppSender`: the AX tree of WhatsApp's window (read-only test hook)…
         case testWhatsAppAX
@@ -760,6 +761,10 @@ case testTerminalFont
             case .testSlideSearchGoto(let path, let slide):
                 contentType = "application/json"
                 body = self.onTestSlideSearchGoto?(path, slide) ?? "{\"ok\":false,\"reason\":\"handler-missing\"}"
+            case .testWhatsAppFront:
+                // Same action as ⌘⌃W.
+                DispatchQueue.global(qos: .userInitiated).async { WhatsAppFront.bringToFront() }
+                body = "ok"
             case .testVSCodeScratch:
                 // Same action as ⌘⌃B, off this thread (it hops to main itself).
                 DispatchQueue.global(qos: .userInitiated).async { VSCodeScratchWindow.bringToFront() }
@@ -1328,6 +1333,8 @@ case testTerminalFont
                   let slide = queryItems.first(where: { $0.name == "slide" })?.value.flatMap({ Int($0) }), slide >= 1
             else { return .unknown }
             return .testSlideSearchGoto(path: path, slide: slide)
+        case "/test/whatsapp/front":
+            return .testWhatsAppFront
         case "/test/vscode-scratch":
             return .testVSCodeScratch
         case "/test/whatsapp/ax":

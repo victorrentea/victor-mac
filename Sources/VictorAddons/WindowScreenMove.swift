@@ -152,14 +152,17 @@ enum WindowScreenMove {
     }
 
     /// Every screen's `visibleFrame` (menu bar and Dock off), flipped to top-left.
-    private static func visibleScreens() -> [CGRect] {
-        let read = {
-            guard let primary = NSScreen.screens.first else { return [CGRect]() }
+    private static func visibleScreens() -> [CGRect] { screens().visible }
+
+    /// The physical screens, visible areas and whole frames in the same order,
+    /// both flipped to top-left.
+    static func screens() -> (visible: [CGRect], full: [CGRect]) {
+        let read = { () -> (visible: [CGRect], full: [CGRect]) in
+            guard let primary = NSScreen.screens.first else { return ([], []) }
             let top = primary.frame.maxY
-            return NSScreen.physical.map { s in
-                let v = s.visibleFrame
-                return CGRect(x: v.minX, y: top - v.maxY, width: v.width, height: v.height)
-            }
+            func flip(_ r: CGRect) -> CGRect { CGRect(x: r.minX, y: top - r.maxY, width: r.width, height: r.height) }
+            let all = NSScreen.physical
+            return (all.map { flip($0.visibleFrame) }, all.map { flip($0.frame) })
         }
         return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
     }
